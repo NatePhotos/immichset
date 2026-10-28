@@ -503,5 +503,11 @@
     "intro": "Tell me a little about what you have in mind and I will reply within a couple of days. Placeholder words.",
     "submit": "Send inquiry",
     "thanks": "Thank you. Your email app should open with your message ready to send. If it did not, write to the address below."
+  },
+  "seo": {
+    "titleSuffix": " · NatePhotos",
+    "homeTitle": "NatePhotos Photography",
+    "description": "Portrait, event, travel and newborn photography. Placeholder description: edit it on the settings page.",
+    "ogImage": "portraits:2"
   }
 }

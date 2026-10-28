@@ -1,7 +1,14 @@
 // Validation shared by the settings page's save endpoint, scripts/check-content.mjs and the tests.
 // Each validator returns an object { 'field.path': 'message' }; an empty object means valid.
 import { url } from './html.js';
-import { FONTS, INTENSITY } from './tokens.js';
+import { defaults, INTENSITY } from './tokens.js';
+import { buildSchema, validateOverrides } from './theme-schema.js';
+
+export const SCHEMA = buildSchema(defaults);
+export const RESERVED_KEYS = ['src', 'public', 'content', 'scripts', 'settings', 'test', 'dist', 'node_modules', 'about', 'inquire', 'fonts', 'photos', 'assets', 'home', 'index'];
+const LAYOUTS = Object.keys(defaults.runs.layouts);
+const INQUIRY_IDS = ['name', 'email', 'phone', 'date', 'looking', 'location', 'heard', 'message'];
+const short = (e, path, v, max, label = 'Text') => { if (v !== undefined && (typeof v !== 'string' || v.length > max)) e[path] = `${label} must be text up to ${max} characters`; };
 
 const isStr = (s) => typeof s === 'string' && s.trim().length > 0;
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -10,22 +17,10 @@ const CHAPTER_TYPES = ['hero', 'zgrid', 'wide', 'chapter', 'bio', 'how', 'zoom',
 const specKey = (s) => (typeof s === 'string' ? s.split(':')[0] : s && s.from);
 
 export function validateTheme(theme) {
-  const e = {};
   const t = theme || {};
-  for (const k of ['page', 'ink', 'rose', 'overlay']) if (t.color && t.color[k] !== undefined && !HEX.test(t.color[k])) e[`color.${k}`] = 'Use a colour like #1c1813';
-  for (const k of ['heading', 'body', 'italic']) if (t.font && t.font[k] !== undefined && !FONTS[t.font[k]]) e[`font.${k}`] = 'Choose one of the bundled fonts';
-  const num = (path, v, lo, hi) => {
-    if (v === undefined) return;
-    if (!Number.isFinite(Number(v)) || Number(v) < lo || Number(v) > hi) e[path] = `Enter a number from ${lo} to ${hi}`;
-  };
-  num('logo.vw', t.logo && t.logo.vw, 10, 40);
-  const m = t.motion || {};
-  if (m.intensity !== undefined && !(m.intensity in INTENSITY)) e['motion.intensity'] = 'Choose subtle, normal or strong';
-  if (m.smooth !== undefined && typeof m.smooth !== 'boolean') e['motion.smooth'] = 'On or off';
-  num('motion.gridPin', m.gridPin, 200, 800);
-  num('motion.gridPace', m.gridPace, 0.2, 0.56);
-  num('motion.textAt', m.textAt, 0.4, 0.95);
-  num('motion.phoneZoom', m.phoneZoom, 1, 3);
+  const e = {};
+  if (t.intensity !== undefined && !(t.intensity in INTENSITY)) e.intensity = 'Choose subtle, normal or strong';
+  Object.assign(e, validateOverrides(t.overrides, SCHEMA));
   return e;
 }
 
@@ -109,6 +104,60 @@ export function validateSite(site, config) {
       }
     });
   });
+
+  // ---- extras: categories, menu, SEO, inquiry fields, chapter options ----
+  (s.categories || []).forEach((c, i) => {
+    const p = `categories.${i}`;
+    if (typeof c.key === 'string') {
+      if (!/^[a-z0-9-]{1,40}$/.test(c.key)) e[`${p}.key`] = 'Keys use lowercase letters, digits and dashes';
+      else if (RESERVED_KEYS.includes(c.key)) e[`${p}.key`] = 'That name is reserved';
+    }
+    short(e, `${p}.label`, c.label, 60);
+    short(e, `${p}.tagline`, c.tagline, 100);
+    if (c.sub) link(e, `${p}.sub`, c.sub);
+    if (c.video !== undefined && c.video !== '' && url(c.video) === '#') e[`${p}.video`] = 'Use a web address or a site path like /clips/a.mp4';
+    if (c.pool !== undefined && !(Array.isArray(c.pool) && c.pool.length <= 20 && c.pool.every((n) => Number.isInteger(n) && n >= 0 && n < 100))) e[`${p}.pool`] = 'Pick up to 20 photos';
+    short(e, `${p}.menuLabel`, c.menuLabel, 60);
+    if (c.menuHref !== undefined && c.menuHref !== '' && url(c.menuHref) === '#') e[`${p}.menuHref`] = 'Use a link like /portraits/';
+    if (c.menuFrom !== undefined && c.menuFrom !== '' && !keys.has(c.menuFrom)) e[`${p}.menuFrom`] = 'Unknown category';
+  });
+  if ((s.header && s.header.links || []).length > 8) e['header.links'] = 'At most 8 links';
+  if ((s.categories || []).length > 12) e.categories = 'At most 12 categories';
+  short(e, 'menu.footerLeft', s.menu && s.menu.footerLeft, 120);
+  const seo = s.seo || {};
+  short(e, 'seo.titleSuffix', seo.titleSuffix, 60, 'Title suffix');
+  short(e, 'seo.homeTitle', seo.homeTitle, 90, 'Home title');
+  short(e, 'seo.description', seo.description, 300, 'Description');
+  if (!isStr(seo.homeTitle)) e['seo.homeTitle'] = 'Required';
+  if (seo.ogImage !== undefined && seo.ogImage !== '') {
+    if (!/^[a-z0-9-]+:\d{1,3}$/.test(seo.ogImage) || (cats && !cats[seo.ogImage.split(':')[0]])) e['seo.ogImage'] = 'Pick a photo';
+  }
+  short(e, 'home.description', s.home && s.home.description, 300, 'Description');
+  short(e, 'inquire.description', s.inquire && s.inquire.description, 300, 'Description');
+  (s.pages || []).forEach((pg, pi) => {
+    short(e, `pages.${pi}.description`, pg.description, 300, 'Description');
+    (pg.chapters || []).forEach((ch, ci) => {
+      const c = `pages.${pi}.chapters.${ci}`;
+      if (ch.layout !== undefined && !(Array.isArray(ch.layout) && ch.layout.length <= 12 && ch.layout.every((n) => LAYOUTS.includes(n)))) e[`${c}.layout`] = `Use layout names: ${LAYOUTS.join(', ')}`;
+      if (ch.photos && typeof ch.photos === 'object') {
+        if (ch.photos.start !== undefined && !(Number.isInteger(ch.photos.start) && ch.photos.start >= 0 && ch.photos.start < 200)) e[`${c}.photos.start`] = 'A whole number from 0 to 199';
+        if (ch.photos.count !== undefined && !(Number.isInteger(ch.photos.count) && ch.photos.count >= 1 && ch.photos.count <= 30)) e[`${c}.photos.count`] = 'A whole number from 1 to 30';
+      }
+      short(e, `${c}.cue`, ch.cue, 40);
+      short(e, `${c}.label`, ch.label, 80);
+      short(e, `${c}.text`, ch.text, 1500);
+    });
+  });
+  const fields = (s.inquire && s.inquire.fields) || {};
+  if (typeof fields !== 'object' || Array.isArray(fields)) e['inquire.fields'] = 'Must be an object';
+  else for (const [id, f] of Object.entries(fields)) {
+    const p = `inquire.fields.${id}`;
+    if (!INQUIRY_IDS.includes(id)) { e[p] = 'Unknown field'; continue; }
+    short(e, `${p}.label`, f.label, 120, 'Label');
+    short(e, `${p}.placeholder`, f.placeholder, 120, 'Placeholder');
+    for (const b of ['required', 'show']) if (f[b] !== undefined && typeof f[b] !== 'boolean') e[`${p}.${b}`] = 'On or off';
+    if (['name', 'email', 'message'].includes(id) && (f.show === false || f.required === false)) e[p] = 'This field is always shown and required';
+  }
   return e;
 }
 

@@ -41,3 +41,25 @@ pre{white-space:pre-wrap;background:#fff;border:1px solid var(--line);padding:.6
 .pbar{display:flex;gap:1rem;align-items:center;padding:.6rem 1rem;border-bottom:1px solid var(--line)}
 #frame{width:100%;height:100%;border:0;background:#fff}
 @media (max-width:900px){.app{grid-template-columns:1fr;height:auto}.panel{border-right:0;max-height:none;overflow:visible}#frame{height:80vh}}
+
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.search input{width:100%;margin-top:.7rem;padding:.5rem .7rem;border:1px solid var(--line);border-radius:999px;background:#fff}
+.dirty{display:inline-block;margin-top:.5rem;padding:.1rem .6rem;border-radius:999px;background:var(--rose);color:#fff;font-size:.78rem}
+.fh{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.fh label,.fh .lbl{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(28,24,19,.75)}
+.mod{font-size:.7rem;color:var(--rose);border:1px solid var(--rose);border-radius:999px;padding:0 .5rem}
+.reset{margin-left:auto}
+.help{margin:.1rem 0 0;font-size:.78rem;color:rgba(28,24,19,.6)}
+.f.fb .fh{flex-direction:row}
+.f.fb input[type=checkbox]{width:1.2rem;height:1.2rem;accent-color:var(--rose)}
+.f[data-changed]{border-left:3px solid var(--rose);padding-left:.6rem}
+.nums{display:flex;flex-wrap:wrap;gap:.3rem}
+.nums input{width:5.2rem;padding:.3rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.matrix{display:grid;gap:.3rem}
+.row input[type=number]{width:6rem;padding:.3rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.f input[type=text],.f input[type=url],.f input[type=email],.f input[type=search]{width:100%}
+details.sub{border:0;border-top:1px solid var(--line)}details.sub summary{font-size:1rem;padding:.6rem 0}
+.thumbs button{position:relative}.thumbs button b{position:absolute;right:2px;top:2px;background:var(--rose);color:#fff;border-radius:50%;width:1.2rem;height:1.2rem;font:600 .7rem/1.2rem 'Hanken Grotesk',sans-serif;text-align:center}
+.f[hidden],details[hidden],.card[hidden]{display:none}
+[hidden]{display:none!important}
+.pl{display:grid;gap:.2rem}

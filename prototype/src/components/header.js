@@ -26,12 +26,13 @@ export function mount(root, ctx) {
   const { ScrollTrigger, gsap, reduced, tokens: t } = ctx;
   // Hide on scroll down, show on scroll up. Always shown near the top, when a dialog is open or focus is inside.
   const dialogs = [...document.querySelectorAll('dialog')];
+  const canHide = t.header.hide !== false;
   let hidden = false;
   let last = scrollY;
   const setHidden = (h) => {
     if (h === hidden) return;
     hidden = h;
-    gsap.to(header, { yPercent: h ? -100 : 0, duration: reduced ? 0 : 0.45, ease: 'out', overwrite: true });
+    gsap.to(header, { yPercent: h ? -100 : 0, duration: reduced ? 0 : t.header['hide-duration'], ease: 'out', overwrite: true });
   };
   ScrollTrigger.create({
     start: 0,
@@ -39,10 +40,10 @@ export function mount(root, ctx) {
     onUpdate: () => {
       const y = scrollY;
       const dy = y - last;
-      if (y < 100 || dialogs.some((d) => d.open) || header.contains(document.activeElement)) setHidden(false);
+      if (!canHide || y < t.header['hide-after'] || dialogs.some((d) => d.open) || header.contains(document.activeElement)) setHidden(false);
       else if (dy > 4) setHidden(true);
       else if (dy < -4) setHidden(false);
-      if (Math.abs(dy) > 4 || y < 100) last = y;
+      if (Math.abs(dy) > 4 || y < t.header['hide-after']) last = y;
     },
   });
   header.addEventListener('focusin', () => setHidden(false));

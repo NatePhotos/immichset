@@ -1,8 +1,8 @@
 // Dev-server only: endpoints behind the /settings/ page. Never imported by the build.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, rmdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { validateAll } from '../src/validate.js';
+import { validateAll, RESERVED_KEYS } from '../src/validate.js';
 import { FONTS } from '../src/tokens.js';
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -25,6 +25,56 @@ export function requestAllowed({ method, origin, host }) {
     return o.host === host;
   }
   return method === 'GET';
+}
+
+export const SCAFFOLD_MARK = '<!-- scaffolded by settings -->';
+const KEY = /^[a-z0-9-]{1,40}$/;
+
+/** The page file a new category gets. Same shell as the other pages; the content comes from site.json. */
+export function pageTemplate(key) {
+  return `<!doctype html>
+<html lang="en" data-page="${key}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--seo-->
+<script>document.documentElement.classList.add('js')</script>
+<!--preload-->
+<!--tokens-->
+</head>
+<body>
+${SCAFFOLD_MARK}
+<!--app-->
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
+`;
+}
+
+/**
+ * Keep the category page folders in step with site.json: create <key>/index.html for each new category, and remove
+ * folders this tool created for categories that no longer exist. Only ever touches <root>/<key>/index.html.
+ */
+export function syncCategoryPages(root, site) {
+  const keys = new Set((site.categories || []).map((c) => c.key));
+  const pageKeys = new Set((site.pages || []).map((p) => p.key));
+  const created = [];
+  const removed = [];
+  for (const key of keys) {
+    if (!KEY.test(key) || RESERVED_KEYS.includes(key)) continue;
+    const file = join(root, key, 'index.html');
+    if (!existsSync(file)) { mkdirSync(join(root, key), { recursive: true }); writeFileSync(file, pageTemplate(key)); created.push(key); }
+  }
+  for (const name of readdirSync(root)) {
+    if (!KEY.test(name) || RESERVED_KEYS.includes(name) || keys.has(name) || pageKeys.has(name)) continue;
+    const file = join(root, name, 'index.html');
+    if (existsSync(file) && readFileSync(file, 'utf8').includes(SCAFFOLD_MARK)) {
+      rmSync(file);
+      try { rmdirSync(join(root, name)); } catch { /* not empty: leave it */ }
+      removed.push(name);
+    }
+  }
+  return { created, removed };
 }
 
 const FILES = { site: 'content/site.json', theme: 'content/theme.json', config: 'content/photos.config.json' };
@@ -68,8 +118,9 @@ export function settingsPlugin(root) {
           const { errors, ok } = validateAll(b);
           if (!ok) return send(res, 422, { ok: false, errors });
           for (const k of Object.keys(FILES)) if (b[k] !== undefined) writeFileSync(join(root, FILES[k]), JSON.stringify(b[k], null, 2) + '\n');
+          const pages = b.site ? syncCategoryPages(root, b.site) : { created: [], removed: [] };
           server.ws.send({ type: 'custom', event: 'content-changed' });
-          return send(res, 200, { ok: true });
+          return send(res, 200, { ok: true, pages });
         } catch (e) {
           return send(res, 400, { ok: false, error: String(e.message || e) });
         }

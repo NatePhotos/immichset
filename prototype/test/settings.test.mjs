@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { defaults, mergeTheme, tokens, FONTS } from '../src/tokens.js';
+import { defaults, mergeTheme, tokens } from '../src/tokens.js';
+import { walkLeaves } from '../src/theme-schema.js';
 import { validateAll, validateSite, validateTheme, validateConfig } from '../src/validate.js';
 import { requestAllowed, hostAllowed } from '../scripts/dev-settings.mjs';
 import { renderPage } from '../src/pages.js';
@@ -16,38 +17,34 @@ const theme = read('content/theme.json');
 const config = existsSync(join(root, 'content/photos.config.json')) ? read('content/photos.config.json') : read('content/photos.config.example.json');
 
 // ---- theme ----
-test('mergeTheme: no theme, empty theme or garbage give the defaults', () => {
-  assert.deepEqual(mergeTheme(defaults, undefined), defaults);
-  assert.deepEqual(mergeTheme(defaults, {}), defaults);
-  assert.deepEqual(mergeTheme(defaults, 'nope').color, defaults.color);
-  assert.equal(mergeTheme(defaults, { color: { page: 'red', rose: 'nope' }, font: { heading: 'Comic Sans' } }).color.page, defaults.color.page);
+test('mergeTheme: no theme, empty theme or garbage give the defaults (plus derived values)', () => {
+  const base = mergeTheme(defaults, undefined);
+  assert.deepEqual(mergeTheme(defaults, {}), base);
+  assert.deepEqual(mergeTheme(defaults, 'nope'), base);
+  assert.deepEqual(mergeTheme(defaults, { overrides: { 'color.page': 'red-ish', 'nope.nothing': 1, '__proto__.x': 1, 'dur.hover': 'slow' } }), base);
+  for (const { path, value } of walkLeaves(defaults)) assert.deepEqual(path.split('.').reduce((a, k) => a[k], base), value, path);
+  assert.match(base.size.logo, /^clamp\(200px, 22vw, 340px\)$/);
 });
 
-test('mergeTheme applies colours, fonts, logo, intensity and grid settings', () => {
-  const t = mergeTheme(defaults, {
-    color: { page: '#ffffff', rose: '#aa0000' },
-    font: { heading: 'Hanken Grotesk' },
-    logo: { vw: 30 },
-    motion: { intensity: 'strong', smooth: false, gridPin: 500, gridPace: 0.3, textAt: 0.8, phoneZoom: 2.5 },
-  });
+test('mergeTheme applies overrides and intensity; overrides beat intensity', () => {
+  const t = mergeTheme(defaults, { intensity: 'strong', overrides: { 'color.page': '#ffffff', 'color.rose': '#aa0000', 'dur.hover': 0.5, 'zgrid.pin': 500, 'home.slideshow': false, 'logo.vw': 30, 'cascade': [1, 2, 3, 4], 'runs.parallax': 0.2 } });
   assert.equal(t.color.page, '#ffffff');
   assert.equal(t.color.ink, defaults.color.ink);
-  assert.notEqual(t.color['rose-hover'], defaults.color['rose-hover']);
-  assert.equal(t.font.heading, FONTS['Hanken Grotesk']);
-  assert.match(t.size.logo, /30vw/);
-  assert.equal(t.runs.parallax, defaults.runs.parallax * 1.5);
-  assert.equal(t.motion.smooth, false);
+  assert.notEqual(t.color['rose-hover'], defaults.color['rose-hover'], 'hover shade follows the rose colour');
+  assert.equal(t.dur.hover, 0.5);
   assert.equal(t.zgrid.pin, 500);
-  assert.equal(t.zgrid['pin-phone'], 450);
-  assert.equal(t.zgrid['text-at'], 0.8);
-  assert.equal(t.zgrid['phone-zoom'], 2.5);
-  assert.ok(t.zgrid.pace[1][1] < 0.27 + 1e-9 + 0.1);
-  assert.deepEqual(defaults.zgrid.pace, mergeTheme(defaults, { motion: { gridPace: 0.37 } }).zgrid.pace);
+  assert.equal(t.home.slideshow, false);
+  assert.match(t.size.logo, /30vw/);
+  assert.deepEqual(t.cascade, [1, 2, 3, 4]);
+  assert.equal(t.runs.parallax, 0.2, 'an explicit value wins over intensity');
+  assert.equal(t.story.propDrift, defaults.story.propDrift * 1.5);
+  assert.equal(t.scrim['page-rgb'], '255,255,255');
+  assert.equal(defaults.color.page, '#efede7', 'defaults are never mutated');
 });
 
-test('the committed theme.json is valid and the loaded tokens use it', () => {
+test('the committed theme.json is valid and the loaded tokens come from it', () => {
   assert.deepEqual(validateTheme(theme), {});
-  assert.equal(tokens.color.page, theme.color.page);
+  assert.deepEqual(tokens, mergeTheme(defaults, theme));
 });
 
 // ---- validation ----
@@ -66,13 +63,13 @@ test('bad settings input is reported per field', () => {
   bad.pages[0].chapters.at(-1).type = 'chapter';
   const e = validateSite(bad, config);
   assert.ok(e.name && e['header.links.0.href'] && e['contact.email'] && e['categories.1.key'] && e['pages.0.chapters']);
-  const t = validateTheme({ color: { page: 'blue' }, font: { body: 'Papyrus' }, motion: { intensity: 'loud', gridPin: 5, textAt: 2 }, logo: { vw: 99 } });
-  for (const k of ['color.page', 'font.body', 'motion.intensity', 'motion.gridPin', 'motion.textAt', 'logo.vw']) assert.ok(t[k], k);
+  const t = validateTheme({ intensity: 'loud', overrides: { 'color.page': 'blue', 'dur.hover': 99, 'nope.x': 1, 'zgrid.pace': [[1]], 'font.body': 'a;}b', 'ease.out': 'ease' } });
+  for (const k of ['intensity', 'overrides.color.page', 'overrides.dur.hover', 'overrides.nope.x', 'overrides.zgrid.pace', 'overrides.font.body', 'overrides.ease.out']) assert.ok(t[k], k);
   const c = validateConfig({ max: 0, categories: { Bad_Key: { album: '', name: '' } } });
   assert.ok(c.max && c['categories.Bad_Key'] && c['categories.Bad_Key.album'] && c['categories.Bad_Key.name']);
-  const all = validateAll({ site: bad, theme: { color: { ink: 'x' } }, config });
+  const all = validateAll({ site: bad, theme: { overrides: { 'color.ink': 'x' } }, config });
   assert.equal(all.ok, false);
-  assert.ok(all.errors['site.name'] && all.errors['theme.color.ink']);
+  assert.ok(all.errors['site.name'] && all.errors['theme.overrides.color.ink']);
 });
 
 // ---- dev-only ----

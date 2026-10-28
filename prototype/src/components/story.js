@@ -255,9 +255,9 @@ export function mount(root, ctx) {
       gsap.set(words, { opacity: 0, y: 14 });
       gsap.set(extras, { opacity: 0 });
       const textTl = gsap.timeline({ paused: true });
-      textTl.fromTo([labelEl, textEl].filter(Boolean), { y: 0 }, { y: rise, duration: 0.7, ease: 'power2.inOut', immediateRender: false }, 0);
-      textTl.fromTo(words, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.5, stagger: { amount: 0.5 }, ease: 'power1.out' }, 0.15);
-      textTl.fromTo(extras, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'none' }, 0.7);
+      textTl.fromTo([labelEl, textEl].filter(Boolean), { y: 0 }, { y: rise, duration: Z['text-open'], ease: 'power2.inOut', immediateRender: false }, 0);
+      textTl.fromTo(words, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: Z['text-words'], stagger: { amount: Z['text-words'] }, ease: 'power1.out' }, 0.15);
+      textTl.fromTo(extras, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'none' }, Z['text-open']);
       let open = false;
       tl.call(() => {}, [], at); // keeps the timeline length; the toggle below reads progress
       const toggle = () => {
@@ -265,7 +265,7 @@ export function mount(root, ctx) {
         if (want === open) return;
         open = want;
         if (want) textTl.timeScale(1).play();
-        else textTl.timeScale(1.6).reverse();
+        else textTl.timeScale(Z['text-close']).reverse();
       };
       tl.eventCallback('onUpdate', toggle);
       cleanups.push(() => textTl.kill());
@@ -349,11 +349,11 @@ export function mount(root, ctx) {
 
     // ---- photo runs: frames fade in once; images drift inside their frames; wide photos fade up from .35 ----
     q('.ch-chapter, .ch-wide, .ch-bio').forEach((sec) => {
-      const amp = t.runs.parallax * (phone ? 0.5 : 1);
+      const amp = t.runs.parallax * (phone ? t.runs['phone-factor'] : 1);
       sec.querySelectorAll('.frame, .bio-photo').forEach((fr) => {
         const isWide = fr.parentNode.classList.contains('row-wide');
         if (isWide) {
-          gsap.fromTo(fr, { opacity: 0.35 }, { opacity: 1, ease: 'none', scrollTrigger: { trigger: fr, start: 'top bottom', end: 'top 55%', scrub: true } });
+          gsap.fromTo(fr, { opacity: t.runs['wide-fade'] }, { opacity: 1, ease: 'none', scrollTrigger: { trigger: fr, start: 'top bottom', end: 'top 55%', scrub: true } });
           return;
         }
         gsap.from(fr, { opacity: 0, y: 24, duration: t.dur.enter, ease: 'out', clearProps: 'opacity,transform', scrollTrigger: { trigger: fr, start: 'top 90%', once: true } });

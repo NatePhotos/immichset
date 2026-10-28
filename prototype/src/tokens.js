@@ -10,7 +10,9 @@ export const defaults = {
     'rose-hover': '#c25468',
     rule: 'rgba(246,243,236,.16)',
   },
-  shade: { alpha: 0.42 },
+  shade: { alpha: 0.42, story: 0.42 },
+  // strength of the soft gradient behind the header (dark over photos, light over the page)
+  scrim: { dark: 0.5, light: 0.85 },
   font: {
     heading: "'Italiana', 'Cormorant Garamond', Georgia, serif",
     italic: "'Cormorant Garamond', Georgia, serif",
@@ -22,14 +24,19 @@ export const defaults = {
     h2: 'clamp(1.7rem, 3.6vw, 2.9rem)',
     label: '0.72rem',
     body: '1rem',
-    logo: 'clamp(200px, 22vw, 340px)',
+    title: 'clamp(3.6rem, 16vw, 14rem)',
+    'title-photo': 'clamp(3.4rem, 13vw, 13rem)',
     gutter: 'clamp(1.1rem, 2.6vw, 2.4rem)',
   },
   tracking: { heading: '.012em', label: '.18em' },
+  // logo width: min px, share of screen width (vw), max px; and the same on phones
+  logo: { min: 200, vw: 22, max: 340, 'phone-vw': 46, 'phone-max': 190 },
   // Cascade of horizontal offsets (vw) for the home list, repeated if there are more lines.
   cascade: [0, 3.2, -1.6, 4],
   // home slideshow: seconds before the next photo, and photos per category
-  home: { dwell: 4.5, pool: 5 },
+  home: { dwell: 4.5, pool: 5, slideshow: true, autoplay: true },
+  header: { hide: true, 'hide-duration': 0.45, 'hide-after': 100 },
+  lenis: { lerp: 0.1, jump: 1.4 },
   ease: {
     out: 'cubic-bezier(.16,1,.3,1)',
     soft: 'cubic-bezier(.22,1,.36,1)',
@@ -53,6 +60,7 @@ export const defaults = {
   story: {
     pinZoom: 250,
     pinZoomPhone: 180,
+    card: true,
     propDrift: 40,
     propDepthPhone: 0.5,
     pairParallax: 6,
@@ -70,6 +78,10 @@ export const defaults = {
     // scroll progress -> motion progress; the flatter middle slows the closing-up and growing
     pace: [[0, 0.22, 0.78, 1], [0, 0.27, 0.64, 1]],
     'text-at': 0.74,
+    'phone-zoom': 2,
+    'text-open': 0.7, // seconds for the label and paragraph to rise
+    'text-words': 0.5, // seconds the words take to appear one after another
+    'text-close': 1.6, // how much faster it closes than it opens
     p: [0, 0.137, 0.274, 0.41, 0.547, 0.684, 0.82, 0.957],
     s: [15.56, 15.62, 16.25, 19.17, 26.32, 30.56, 31.74, 31.87],
     x: { L: [24.44, 24.38, 22.99, 16.74, -0.21, -11.46, -14.72, -15.14], M: [42.22, 42.22, 41.88, 40.42, 36.88, 34.72, 34.1, 34.03], R: [60.0, 60.07, 60.76, 64.03, 73.89, 80.9, 82.99, 83.26] },
@@ -80,6 +92,8 @@ export const defaults = {
   // offset from the row's first frame; negative = higher). kind: 'p' portrait photo, 'l' landscape photo.
   runs: {
     rows: 6,
+    'phone-factor': 0.5, // parallax on phones is this share of the desktop amount
+    'wide-fade': 0.35, // wide photos start at this opacity and fade to 1
     parallax: 0.07, // image drift = +-7% of its frame height; the image is 14% taller than the frame
     pattern: ['pair-tall', 'landscape-centre', 'two-portrait', 'wide', 'pair-mixed', 'small-centre', 'triple', 'wide'],
     layouts: {
@@ -128,6 +142,8 @@ export function bezier(str) {
   return m[1].replace(/\s+/g, '');
 }
 
+import { buildSchema, validateOverrides } from './theme-schema.js';
+
 // ---- theme: content/theme.json is merged over the defaults above ----
 export const FONTS = {
   Italiana: "'Italiana', 'Cormorant Garamond', Georgia, serif",
@@ -143,18 +159,37 @@ export function lighten(hex, amount = 0.12) {
   return '#' + [16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('');
 }
 
-/** Returns a copy of `base` with the theme's values applied. Missing or partial themes just give the defaults. */
+const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const sameShape = (a, b) =>
+  Array.isArray(b) ? Array.isArray(a) && a.length === b.length && b.every((x, i) => sameShape(a[i], x)) : typeof a === typeof b && (typeof b !== 'number' || isNum(a));
+
+/** Set a value at a dotted path, only if the path exists in `base` and the value has the same shape. */
+export function applyOverride(t, base, path, value) {
+  const keys = String(path).split('.');
+  if (keys.some((k) => UNSAFE.has(k))) return false;
+  let b = base;
+  let cur = t;
+  for (const k of keys.slice(0, -1)) {
+    if (b == null || typeof b !== 'object' || !(k in b)) return false;
+    b = b[k];
+    cur = cur[k];
+  }
+  const last = keys.at(-1);
+  if (b == null || typeof b !== 'object' || !(last in b) || !sameShape(value, b[last])) return false;
+  cur[last] = structuredClone(value);
+  return true;
+}
+
+/**
+ * Returns a copy of `base` with the theme applied. A theme is { intensity, overrides }, where `overrides` maps a
+ * dotted path in the defaults (e.g. "dur.hover") to a new value. Missing or partial themes give the defaults.
+ * Order: intensity scales the base values first, so an explicit override always wins.
+ */
 export function mergeTheme(base, theme) {
   const t = structuredClone(base);
   const th = theme && typeof theme === 'object' ? theme : {};
-  const hex = /^#[0-9a-f]{6}$/i;
-  for (const k of ['page', 'ink', 'rose', 'overlay']) if (hex.test(th.color?.[k] || '')) t.color[k] = th.color[k];
-  if (hex.test(th.color?.rose || '')) t.color['rose-hover'] = lighten(th.color.rose);
-  for (const k of ['heading', 'body', 'italic']) if (FONTS[th.font?.[k]]) t.font[k] = FONTS[th.font[k]];
-  const vw = Number(th.logo?.vw);
-  if (vw >= 10 && vw <= 40) t.size.logo = `clamp(200px, ${vw}vw, 340px)`;
-  const m = th.motion || {};
-  const k = INTENSITY[m.intensity] ?? 1;
+  const k = INTENSITY[th.intensity] ?? 1;
   t.story.propDrift *= k;
   t.story.pairParallax *= k;
   t.runs.parallax *= k;
@@ -162,19 +197,16 @@ export function mergeTheme(base, theme) {
   t.motion.tagShift *= k;
   t.motion.menuY *= k;
   t.motion.rollStagger *= k;
-  t.motion.smooth = m.smooth !== false;
-  const num = (v, lo, hi) => (Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
-  const pin = num(m.gridPin, 200, 800);
-  if (pin) { t.zgrid.pin = pin; t.zgrid['pin-phone'] = Math.round(pin * 0.9); }
-  const mid = num(m.gridPace, 0.2, 0.56); // share of the motion that happens in the middle of the scroll
-  if (mid) {
-    const shift = (0.37 - mid) / 2;
-    t.zgrid.pace = [t.zgrid.pace[0], [0, +(0.27 + shift).toFixed(3), +(0.64 - shift).toFixed(3), 1]];
-  }
-  const at = num(m.textAt, 0.4, 0.95);
-  if (at) t.zgrid['text-at'] = at;
-  const pz = num(m.phoneZoom, 1, 3);
-  if (pz) t.zgrid['phone-zoom'] = pz;
+  const ov = th.overrides && typeof th.overrides === 'object' ? th.overrides : {};
+  const schema = buildSchema(base);
+  for (const [path, value] of Object.entries(ov)) if (!Object.keys(validateOverrides({ [path]: value }, schema)).length) applyOverride(t, base, path, value);
+  // derived values
+  if (ov['color.rose'] && !ov['color.rose-hover'] && /^#[0-9a-f]{6}$/i.test(t.color.rose)) t.color['rose-hover'] = lighten(t.color.rose);
+  const m = /^#([0-9a-f]{6})$/i.exec(t.color.page);
+  if (m) t.scrim['page-rgb'] = [16, 8, 0].map((sh) => (parseInt(m[1], 16) >> sh) & 255).join(',');
+  const L = t.logo;
+  t.size.logo = `clamp(${L.min}px, ${L.vw}vw, ${L.max}px)`;
+  t.size['logo-phone'] = `min(${L['phone-vw']}vw, ${L['phone-max']}px)`;
   return t;
 }
 

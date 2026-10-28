@@ -4,7 +4,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaults, mergeTheme, cssVars } from './src/tokens.js';
 import { settingsPlugin } from './scripts/dev-settings.mjs';
-import { renderPage, pageNames, preloadTags } from './src/pages.js';
+import { renderPage, pageNames, preloadTags, seoTags } from './src/pages.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const readJson = (f, fallback) => (existsSync(resolve(root, f)) ? JSON.parse(readFileSync(resolve(root, f), 'utf8')) : fallback);
@@ -28,6 +28,7 @@ function renderPlugin() {
         const c = load();
         const tokens = mergeTheme(defaults, readJson('content/theme.json', {}));
         return html
+          .replace('<!--seo-->', seoTags(name, c))
           .replace('<!--preload-->', preloadTags(name, c))
           .replace('<!--tokens-->', `<style id="tokens">${cssVars(tokens)}</style>`)
           .replace('<!--app-->', renderPage(name, c, tokens));

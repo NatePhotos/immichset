@@ -7,9 +7,11 @@ export function render(c, t) {
   const m = c.menu;
   const f = c.footer;
   const rows = c.categories
-    .map((k, i) => {
+    .map((k0, i) => {
+      // A row can override its label and link, and borrow another category's thumbnails.
+      const k = { ...k0, label: k0.menuLabel || k0.label, href: k0.menuHref || k0.href };
       const thumbs = [1, 2, 3]
-        .map((n) => photo(c, k.key, n))
+        .map((n) => photo(c, k0.menuFrom || k0.key, n))
         .filter(Boolean)
         .map((p) => `<a class="thumb" href="${url(k.href)}" tabindex="-1" aria-hidden="true">${img(p, { small: true })}</a>`)
         .join('');
@@ -44,7 +46,7 @@ export function render(c, t) {
     <ul class="menu-rows">${rows}</ul>
     <ul class="menu-sec">${sec}</ul>
     <div class="menu-foot label">
-      <p>${esc(f.left)}</p>
+      <p>${esc(m.footerLeft || f.left)}</p>
       <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
     </div>
   </div>

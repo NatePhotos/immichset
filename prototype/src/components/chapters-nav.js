@@ -1,6 +1,7 @@
 import { esc, pad2 } from '../html.js';
 
 export function render(c, t, { page }) {
+  if (t && t.story && t.story.card === false) return '';
   const chs = page.chapters;
   const nav = chs.map((ch, i) => [ch, i]).filter(([ch]) => ch.nav !== false);
   const rail = nav
@@ -60,7 +61,7 @@ export function mount(root, ctx) {
   const go = (i) => {
     const y = starts[i];
     if (y == null) return;
-    if (lenis) lenis.scrollTo(y, { duration: 1.4 });
+    if (lenis) lenis.scrollTo(y, { duration: t.lenis.jump });
     else scrollTo({ top: y, behavior: reduced ? 'auto' : 'smooth' });
   };
   root.addEventListener('click', (e) => {

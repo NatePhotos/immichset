@@ -22,7 +22,7 @@ document.documentElement.classList.toggle('reduced', reduced);
 
 let lenis = null;
 if (!reduced && !touch && tokens.motion.smooth !== false) {
-  lenis = new Lenis({ autoRaf: false });
+  lenis = new Lenis({ autoRaf: false, lerp: tokens.lenis.lerp });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);

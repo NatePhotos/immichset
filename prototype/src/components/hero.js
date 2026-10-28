@@ -7,9 +7,11 @@ const letters = (word) =>
 export function pool(c, k, t) {
   const all = (c.photos && c.photos[k.key]) || [];
   const cover = photo(c, k.key, k.photo ?? 0);
-  const rest = all.filter((p) => p !== cover && Number(p.w) >= Number(p.h));
-  const n = Math.max(1, (t && t.home && t.home.pool) || 5);
-  return [cover, ...rest].filter(Boolean).slice(0, n).map((p) => ({ src: p.src, w: p.w, h: p.h }));
+  const slideshow = !t || !t.home || t.home.slideshow !== false;
+  // An explicit pool (photo numbers, in order) wins; otherwise the category's landscapes, up to home.pool.
+  const picked = Array.isArray(k.pool) && k.pool.length ? k.pool.map((i) => all[i]).filter((p) => p && p !== cover) : all.filter((p) => p !== cover && Number(p.w) >= Number(p.h));
+  const n = !slideshow ? 1 : Array.isArray(k.pool) && k.pool.length ? 99 : Math.max(1, (t && t.home && t.home.pool) || 5);
+  return [cover, ...picked].filter(Boolean).slice(0, n).map((p) => ({ src: p.src, w: p.w, h: p.h }));
 }
 
 export function render(c, t) {
@@ -163,13 +165,15 @@ export function mount(root, ctx) {
   let timer = null;
   let paused = false;
   const dwellTime = (t.home && t.home.dwell) || 4.5;
+  const slideshow = !t.home || t.home.slideshow !== false;
+  const autoplay = !t.home || t.home.autoplay !== false;
   const clearBars = () => dwells.forEach((d, i) => { if (d && i !== active) gsap.to(d, { scaleX: 0, opacity: 0, duration: 0.3, overwrite: true }); });
   const startBar = () => {
     if (timer) timer.kill();
     timer = null;
     clearBars();
     const d = dwells[active];
-    if (!d || reduced) return;
+    if (!d || reduced || !slideshow || (!autoplay && hovering < 0)) return;
     gsap.set(d, { scaleX: 0, opacity: 1 });
     timer = gsap.to(d, { scaleX: 1, duration: dwellTime, ease: 'none', onComplete: next, paused });
   };

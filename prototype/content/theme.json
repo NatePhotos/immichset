@@ -1,24 +1,4 @@
 {
-  "color": {
-    "page": "#efede7",
-    "ink": "#1c1813",
-    "rose": "#b0475a",
-    "overlay": "#141210"
-  },
-  "font": {
-    "heading": "Italiana",
-    "body": "Hanken Grotesk",
-    "italic": "Cormorant Garamond"
-  },
-  "logo": {
-    "vw": 22
-  },
-  "motion": {
-    "intensity": "normal",
-    "smooth": true,
-    "gridPin": 400,
-    "gridPace": 0.37,
-    "textAt": 0.74,
-    "phoneZoom": 2
-  }
+  "intensity": "normal",
+  "overrides": {}
 }

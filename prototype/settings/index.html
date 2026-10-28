@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Settings · NatePhotos (dev only)</title>
+<!--seo-->
 <link rel="stylesheet" href="/settings/settings.css">
 </head>
 <body>
@@ -19,6 +19,8 @@
         <button type="button" id="download">Download JSON</button>
       </div>
       <p id="status" role="status" aria-live="polite"></p>
+      <span id="dirty" class="dirty" hidden>Unsaved changes</span>
+      <label class="search"><span class="vh">Search settings</span><input type="search" id="search" placeholder="Search settings…" autocomplete="off"></label>
     </header>
     <div id="groups"></div>
   </aside>
