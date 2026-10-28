@@ -18,3 +18,5 @@ docs/
 web/brand-logo*.png
 node_modules
 .DS_Store
+
+prototype/

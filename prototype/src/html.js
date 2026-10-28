@@ -1,0 +1,35 @@
+const MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => MAP[c]);
+
+/** Only same-site paths, anchors, http(s) and mailto links survive. */
+export function url(u) {
+  const s = String(u ?? '').trim();
+  return /^(\/(?!\/)|#|https?:\/\/|mailto:)/.test(s) ? esc(s) : '#';
+}
+
+export const pad2 = (n) => String(n).padStart(2, '0');
+
+/** Cover and extra photos for a category: photo at index i, or null if the pull hasn't run. */
+export const photo = (c, key, i = 0) => (c.photos && c.photos[key] && c.photos[key][i]) || null;
+
+export const img = (p0, { alt = '', cls = '', lazy = true, defer = false, priority = false, small = false, srcset = '' } = {}) => {
+  const p = small && p0 && p0.sm ? p0.sm : p0;
+  return p
+    ? `<img${cls ? ` class="${esc(cls)}"` : ''} ${defer ? 'data-src' : 'src'}="${esc(p.src)}" width="${Number(p.w) || 0}" height="${Number(p.h) || 0}" alt="${esc(alt)}"${lazy ? ' loading="lazy" decoding="async"' : ' decoding="async"'}${priority ? ' fetchpriority="high"' : ''}${srcset && p0.sm ? ` srcset="${esc(p0.sm.src)} ${Number(p0.sm.w)}w, ${esc(p0.src)} ${Number(p0.w)}w" sizes="${esc(srcset)}"` : ''}>`
+    : '';
+};
+
+/**
+ * Photos for a chapter. 'portraits:3' is one photo; { from, start, count } is a run.
+ * If the category has fewer photos than asked for, they are reused in order.
+ */
+export function pick(c, spec) {
+  if (!spec) return [];
+  const one = typeof spec === 'string';
+  const [key, idx] = one ? String(spec).split(':') : [spec.from];
+  const list = (c.photos && c.photos[key]) || [];
+  if (!list.length) return [];
+  const start = one ? Number(idx) || 0 : Number(spec.start) || 0;
+  const n = one ? 1 : Math.max(1, Number(spec.count) || 1);
+  return Array.from({ length: n }, (_, j) => list[(start + j) % list.length]);
+}

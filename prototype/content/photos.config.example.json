@@ -1,0 +1,22 @@
+{
+  "max": 14,
+  "categories": {
+    "portraits": {
+      "album": "your-immich-album-id",
+      "name": "Your album name"
+    },
+    "events": {
+      "album": "your-immich-album-id",
+      "name": "Your album name"
+    },
+    "travel": {
+      "album": "your-immich-album-id",
+      "name": "Your album name"
+    },
+    "infants": {
+      "album": "your-immich-album-id",
+      "name": "Your album name"
+    }
+  },
+  "_note": "Copy to photos.config.json (not committed) and put your own Immich album ids in it."
+}

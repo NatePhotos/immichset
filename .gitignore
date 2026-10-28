@@ -18,3 +18,9 @@ node_modules/
 
 # deploy settings name your server
 .deploy.env
+prototype/public/photos/
+prototype/content/photos.json
+prototype/.env*
+prototype/dist/
+prototype/node_modules/
+prototype/content/photos.config.json

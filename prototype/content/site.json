@@ -1,0 +1,436 @@
+{
+  "name": "NatePhotos",
+  "ariaLabel": "NatePhotos Photography",
+  "logo": "/logo.webp",
+  "header": {
+    "menuLabel": "Menu",
+    "links": [
+      {
+        "label": "About",
+        "href": "/about/"
+      },
+      {
+        "label": "Pricing",
+        "href": "/pricing/"
+      }
+    ],
+    "cta": {
+      "label": "Inquire",
+      "href": "/inquire/"
+    }
+  },
+  "categories": [
+    {
+      "key": "portraits",
+      "label": "Portraits",
+      "href": "/portraits/",
+      "tagline": "People & light",
+      "sub": {
+        "label": "All galleries",
+        "href": "/portraits/",
+        "note": "4 stories"
+      },
+      "photo": 0
+    },
+    {
+      "key": "events",
+      "label": "Events",
+      "href": "/events/",
+      "tagline": "Days worth keeping",
+      "photo": 0
+    },
+    {
+      "key": "travel",
+      "label": "Travel",
+      "href": "/travel/",
+      "tagline": "Places & weather",
+      "photo": 0
+    },
+    {
+      "key": "infants",
+      "label": "Infants",
+      "href": "/infants/",
+      "tagline": "The very small",
+      "photo": 0
+    }
+  ],
+  "home": {
+    "defaultCategory": "portraits",
+    "intro": {
+      "eyebrow": "About the work",
+      "text": "Quiet, honest photographs of people and places, made slowly and with care. Placeholder words: edit them in content/site.json.",
+      "photos": [
+        {
+          "category": "portraits",
+          "index": 3
+        },
+        {
+          "category": "travel",
+          "index": 2
+        },
+        {
+          "category": "events",
+          "index": 4
+        }
+      ],
+      "link": {
+        "label": "More about me",
+        "href": "/about/"
+      }
+    }
+  },
+  "menu": {
+    "closeLabel": "Close",
+    "homeLabel": "Home",
+    "signIn": {
+      "label": "Client login",
+      "href": "/inquire/"
+    },
+    "gridLabel": "View grid",
+    "secondary": [
+      {
+        "label": "Inquire",
+        "href": "/inquire/"
+      },
+      {
+        "label": "Pricing",
+        "href": "/pricing/"
+      },
+      {
+        "label": "About",
+        "href": "/about/"
+      }
+    ]
+  },
+  "footer": {
+    "left": "New York · Available for travel",
+    "centre": "Portraits · Events · Travel",
+    "links": [
+      {
+        "label": "Instagram",
+        "href": "https://www.instagram.com/"
+      },
+      {
+        "label": "Contact",
+        "href": "/inquire/"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "key": "portraits",
+      "title": "Portraits",
+      "next": "events",
+      "chapters": [
+        {
+          "id": "intro",
+          "type": "hero",
+          "name": "Intro",
+          "title": "Portraits",
+          "label": "People & light",
+          "style": "photo",
+          "photo": "portraits:2"
+        },
+        {
+          "id": "grid",
+          "type": "zgrid",
+          "name": "Overview",
+          "caption": "Unposed by design",
+          "photos": {
+            "from": "portraits",
+            "start": 2,
+            "count": 11
+          },
+          "text": "Placeholder words. I photograph people the way they are once they forget the camera is there. A little patience, a lot of window light.",
+          "cue": "Scroll",
+          "label": "People & light",
+          "nav": false
+        },
+        {
+          "id": "wide",
+          "type": "wide",
+          "name": "Opening",
+          "nav": false,
+          "photo": "portraits:5"
+        },
+        {
+          "id": "light",
+          "type": "chapter",
+          "name": "The Light",
+          "text": "Window light, open shade, and the minutes before anyone remembers the camera. Placeholder words.",
+          "photos": {
+            "from": "portraits",
+            "start": 0,
+            "count": 10
+          }
+        },
+        {
+          "id": "session",
+          "type": "chapter",
+          "name": "The Session",
+          "text": "A session is mostly waiting, talking and walking. The photographs come in the quiet between. Placeholder words.",
+          "photos": {
+            "from": "portraits",
+            "start": 3,
+            "count": 10
+          }
+        },
+        {
+          "id": "between",
+          "type": "chapter",
+          "name": "Between Frames",
+          "text": "The moments in between are usually the ones people keep. Placeholder words.",
+          "photos": {
+            "from": "portraits",
+            "start": 6,
+            "count": 10
+          }
+        },
+        {
+          "id": "closer",
+          "type": "chapter",
+          "name": "Closer",
+          "text": "A few last frames, nearer and slower, to finish on. Placeholder words.",
+          "photos": {
+            "from": "portraits",
+            "start": 9,
+            "count": 10
+          }
+        },
+        {
+          "id": "next",
+          "type": "end",
+          "name": "Next"
+        }
+      ]
+    },
+    {
+      "key": "events",
+      "title": "Events",
+      "next": "travel",
+      "chapters": [
+        {
+          "id": "intro",
+          "type": "hero",
+          "name": "Intro",
+          "title": "Events",
+          "label": "Days worth keeping",
+          "style": "photo",
+          "photo": "events:3"
+        },
+        {
+          "id": "grid",
+          "type": "zgrid",
+          "name": "Overview",
+          "caption": "Be there, quietly",
+          "photos": {
+            "from": "events",
+            "start": 3,
+            "count": 11
+          },
+          "text": "Placeholder words. The best moments of a day are the ones nobody planned. I stay out of the way and keep watching.",
+          "cue": "Scroll",
+          "label": "Days worth keeping",
+          "nav": false
+        },
+        {
+          "id": "wide",
+          "type": "wide",
+          "name": "Opening",
+          "nav": false,
+          "photo": "events:5"
+        },
+        {
+          "id": "day",
+          "type": "chapter",
+          "name": "The Day",
+          "text": "Be there, stay quiet, and keep watching. Placeholder words.",
+          "photos": {
+            "from": "events",
+            "start": 0,
+            "count": 10
+          }
+        },
+        {
+          "id": "room",
+          "type": "chapter",
+          "name": "The Room",
+          "text": "Rooms change as they fill; the pictures follow. Placeholder words.",
+          "photos": {
+            "from": "events",
+            "start": 3,
+            "count": 10
+          }
+        },
+        {
+          "id": "details",
+          "type": "chapter",
+          "name": "The Details",
+          "text": "Small things people forget they noticed. Placeholder words.",
+          "photos": {
+            "from": "events",
+            "start": 6,
+            "count": 10
+          }
+        },
+        {
+          "id": "next",
+          "type": "end",
+          "name": "Next"
+        }
+      ]
+    },
+    {
+      "key": "travel",
+      "title": "Travel",
+      "next": "infants",
+      "chapters": [
+        {
+          "id": "intro",
+          "type": "hero",
+          "name": "Intro",
+          "title": "Travel",
+          "label": "Places & weather",
+          "style": "photo",
+          "photo": "travel:1"
+        },
+        {
+          "id": "grid",
+          "type": "zgrid",
+          "name": "Overview",
+          "caption": "Slow down, look up",
+          "photos": {
+            "from": "travel",
+            "start": 1,
+            "count": 11
+          },
+          "text": "Placeholder words. Light changes everything: the same street at seven and at noon. Come for the place, stay for the weather.",
+          "cue": "Scroll",
+          "label": "Places & weather",
+          "nav": false
+        },
+        {
+          "id": "wide",
+          "type": "wide",
+          "name": "Opening",
+          "nav": false,
+          "photo": "travel:5"
+        },
+        {
+          "id": "place",
+          "type": "chapter",
+          "name": "The Place",
+          "text": "Come for the place, stay for the weather. Placeholder words.",
+          "photos": {
+            "from": "travel",
+            "start": 0,
+            "count": 10
+          }
+        },
+        {
+          "id": "path",
+          "type": "chapter",
+          "name": "The Path",
+          "text": "Most of the good ones are on the way somewhere else. Placeholder words.",
+          "photos": {
+            "from": "travel",
+            "start": 3,
+            "count": 10
+          }
+        },
+        {
+          "id": "light-t",
+          "type": "chapter",
+          "name": "The Light",
+          "text": "The same street at seven and at noon. Placeholder words.",
+          "photos": {
+            "from": "travel",
+            "start": 6,
+            "count": 10
+          }
+        },
+        {
+          "id": "next",
+          "type": "end",
+          "name": "Next"
+        }
+      ]
+    },
+    {
+      "key": "infants",
+      "title": "Infants",
+      "next": "portraits",
+      "chapters": [
+        {
+          "id": "intro",
+          "type": "hero",
+          "name": "Intro",
+          "title": "Infants",
+          "label": "The very small",
+          "style": "photo",
+          "photo": "infants:2"
+        },
+        {
+          "id": "grid",
+          "type": "zgrid",
+          "name": "Overview",
+          "caption": "Tiny, for now",
+          "photos": {
+            "from": "infants",
+            "start": 0,
+            "count": 11
+          },
+          "text": "Placeholder words. They are this small for about a week. Soft light, warm rooms, and no rush at all.",
+          "cue": "Scroll",
+          "label": "The very small",
+          "nav": false
+        },
+        {
+          "id": "wide",
+          "type": "wide",
+          "name": "Opening",
+          "nav": false,
+          "photo": "infants:5"
+        },
+        {
+          "id": "hands",
+          "type": "chapter",
+          "name": "Little Hands",
+          "text": "They are this small for about a week. Placeholder words.",
+          "photos": {
+            "from": "infants",
+            "start": 0,
+            "count": 10
+          }
+        },
+        {
+          "id": "sleep",
+          "type": "chapter",
+          "name": "Sleep",
+          "text": "Soft light, warm rooms, and no rush at all. Placeholder words.",
+          "photos": {
+            "from": "infants",
+            "start": 3,
+            "count": 10
+          }
+        },
+        {
+          "id": "home",
+          "type": "chapter",
+          "name": "At Home",
+          "text": "Familiar corners, new people. Placeholder words.",
+          "photos": {
+            "from": "infants",
+            "start": 6,
+            "count": 10
+          }
+        },
+        {
+          "id": "next",
+          "type": "end",
+          "name": "Next"
+        }
+      ]
+    }
+  ]
+}
