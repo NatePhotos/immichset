@@ -1,4 +1,4 @@
-import { esc, url, pad2, photo, img } from '../html.js';
+import { footerLinks, esc, url, pad2, photo, img } from '../html.js';
 import { logo, pill } from './header.js';
 
 const plus = '<span class="plus" aria-hidden="true"></span>';
@@ -45,7 +45,7 @@ export function render(c, t) {
     <ul class="menu-sec">${sec}</ul>
     <div class="menu-foot label">
       <p>${esc(f.left)}</p>
-      <p class="foot-right">${f.links.map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+      <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
     </div>
   </div>
 </dialog>`;

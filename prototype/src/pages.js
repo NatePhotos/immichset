@@ -5,9 +5,10 @@ import * as intro from './components/intro.js';
 import * as menu from './components/menu.js';
 import * as story from './components/story.js';
 import * as nav from './components/chapters-nav.js';
+import * as inquire from './components/inquire.js';
 import * as stub from './components/stub.js';
 
-export const components = [header, hero, intro, story, nav, menu];
+export const components = [header, hero, intro, story, nav, inquire, menu];
 
 /** Names of every page the prototype links to. */
 export function pageNames(c) {
@@ -48,6 +49,7 @@ export function renderPage(name, c, t) {
     const tone = first.type === 'hero' && first.style !== 'props' ? 'dark' : 'light';
     return `${header.render(c, t, { tone })}${story.render(c, t, { page })}${nav.render(c, t, { page })}${menu.render(c, t)}`;
   }
+  if (name === 'inquire') return `${header.render(c, t, { tone: 'light' })}${inquire.render(c, t)}${menu.render(c, t)}`;
   const cat = c.categories.find((k) => k.key === name);
   const title = cat ? cat.label : name.charAt(0).toUpperCase() + name.slice(1);
   return `${header.render(c, t, { tone: 'light' })}${stub.render(c, t, { title, note: cat ? 'Story' : 'Page' })}${menu.render(c, t)}`;

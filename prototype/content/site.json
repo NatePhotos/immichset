@@ -8,10 +8,6 @@
       {
         "label": "About",
         "href": "/about/"
-      },
-      {
-        "label": "Pricing",
-        "href": "/pricing/"
       }
     ],
     "cta": {
@@ -93,10 +89,6 @@
         "href": "/inquire/"
       },
       {
-        "label": "Pricing",
-        "href": "/pricing/"
-      },
-      {
         "label": "About",
         "href": "/about/"
       }
@@ -108,7 +100,8 @@
     "links": [
       {
         "label": "Instagram",
-        "href": "https://www.instagram.com/"
+        "href": "https://www.instagram.com/",
+        "key": "instagram"
       },
       {
         "label": "Contact",
@@ -431,6 +424,84 @@
           "name": "Next"
         }
       ]
+    },
+    {
+      "key": "about",
+      "title": "About",
+      "chapters": [
+        {
+          "id": "intro",
+          "type": "hero",
+          "name": "Intro",
+          "style": "photo",
+          "photo": "portraits:6",
+          "title": "About",
+          "label": "Photographer & storyteller"
+        },
+        {
+          "id": "hello",
+          "type": "bio",
+          "name": "Hello",
+          "photo": "portraits:9",
+          "paragraphs": [
+            "Placeholder bio. I am a photographer who prefers daylight, patience and people who forget the camera is there.",
+            "I work in portraits, events and travel, and I keep a short list of clients so each session gets real attention. Edit this text on the settings page.",
+            "When I am not shooting I am usually walking somewhere with a coffee, looking at how the light falls."
+          ]
+        },
+        {
+          "id": "how",
+          "type": "how",
+          "name": "How I work",
+          "items": [
+            {
+              "title": "Listen first",
+              "text": "We talk before the session, so the photographs feel like you."
+            },
+            {
+              "title": "Stay quiet",
+              "text": "I direct lightly and let moments happen on their own."
+            },
+            {
+              "title": "Deliver carefully",
+              "text": "A considered gallery, edited with restraint, within two weeks."
+            }
+          ]
+        },
+        {
+          "id": "selected",
+          "type": "chapter",
+          "name": "Selected",
+          "text": "A few frames to finish on. Placeholder words.",
+          "photos": {
+            "from": "portraits",
+            "start": 2,
+            "count": 8
+          },
+          "layout": [
+            "pair-tall"
+          ]
+        },
+        {
+          "id": "next",
+          "type": "end",
+          "name": "Inquire",
+          "cta": {
+            "label": "Inquire",
+            "href": "/inquire/"
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "contact": {
+    "email": "hello@example.com",
+    "instagram": "https://www.instagram.com/"
+  },
+  "inquire": {
+    "title": "Inquire",
+    "intro": "Tell me a little about what you have in mind and I will reply within a couple of days. Placeholder words.",
+    "submit": "Send inquiry",
+    "thanks": "Thank you. Your email app should open with your message ready to send. If it did not, write to the address below."
+  }
 }

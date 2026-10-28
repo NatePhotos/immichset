@@ -21,7 +21,7 @@ const touch = matchMedia('(hover: none)').matches;
 document.documentElement.classList.toggle('reduced', reduced);
 
 let lenis = null;
-if (!reduced && !touch) {
+if (!reduced && !touch && tokens.motion.smooth !== false) {
   lenis = new Lenis({ autoRaf: false });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
@@ -35,6 +35,9 @@ const load = [['header', () => import('./components/header.js')], ['menu', () =>
 if (has('.hero')) load.push(['hero', () => import('./components/hero.js')], ['intro', () => import('./components/intro.js')]);
 if (has('.story')) load.push(['story', () => import('./components/story.js')], ['nav', () => import('./components/chapters-nav.js')]);
 // Mount order matters: header (tone triggers), the page, the chapter nav, then the menu.
-const order = ['header', 'hero', 'intro', 'story', 'nav', 'menu'];
+if (has('.inquire')) load.push(['inquire', () => import('./components/inquire.js')]);
+const order = ['header', 'hero', 'intro', 'story', 'nav', 'inquire', 'menu'];
 load.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
 Promise.all(load.map(([, f]) => f())).then((mods) => mods.forEach((m) => m.mount(document, ctx)));
+
+if (import.meta.hot) import.meta.hot.on('content-changed', () => location.reload());

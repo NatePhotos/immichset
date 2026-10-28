@@ -33,3 +33,18 @@ export function pick(c, spec) {
   const n = one ? 1 : Math.max(1, Number(spec.count) || 1);
   return Array.from({ length: n }, (_, j) => list[(start + j) % list.length]);
 }
+
+/** Footer links, with the Instagram link taken from site.contact. */
+export function footerLinks(c) {
+  return c.footer.links.map((l) => (l.key === 'instagram' && c.contact && c.contact.instagram ? { ...l, href: c.contact.instagram } : l));
+}
+
+/** The three-column footer lines used at the end of pages. */
+export function footerHtml(c) {
+  const f = c.footer;
+  return `<div class="hero-foot end-foot label">
+    <p>${esc(f.left)}</p>
+    <p class="foot-mid">${esc(f.centre || '')}</p>
+    <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+  </div>`;
+}

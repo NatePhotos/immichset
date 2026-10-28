@@ -2,7 +2,8 @@ import { defineConfig } from 'vite';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tokens, cssVars } from './src/tokens.js';
+import { defaults, mergeTheme, cssVars } from './src/tokens.js';
+import { settingsPlugin } from './scripts/dev-settings.mjs';
 import { renderPage, pageNames, preloadTags } from './src/pages.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -15,10 +16,9 @@ function renderPlugin() {
     name: 'render-pages',
     configureServer(server) {
       server.watcher.add([resolve(root, 'content'), resolve(root, 'src')]);
+      // Content edits reload the site pages (not the settings page, which would lose its form state).
       server.watcher.on('change', (f) => {
-        if (f.endsWith('.json') || f.includes('/src/components/') || f.endsWith('tokens.js') || f.endsWith('pages.js')) {
-          server.ws.send({ type: 'full-reload' });
-        }
+        if (f.endsWith('site.json') || f.endsWith('photos.json') || f.endsWith('theme.json')) server.ws.send({ type: 'custom', event: 'content-changed' });
       });
     },
     transformIndexHtml: {
@@ -26,6 +26,7 @@ function renderPlugin() {
       handler(html) {
         const name = /data-page="([\w-]+)"/.exec(html)?.[1] || 'home';
         const c = load();
+        const tokens = mergeTheme(defaults, readJson('content/theme.json', {}));
         return html
           .replace('<!--preload-->', preloadTags(name, c))
           .replace('<!--tokens-->', `<style id="tokens">${cssVars(tokens)}</style>`)
@@ -42,6 +43,6 @@ const input = Object.fromEntries(
 
 export default defineConfig({
   root,
-  plugins: [renderPlugin()],
+  plugins: [renderPlugin(), settingsPlugin(root)],
   build: { rollupOptions: { input } },
 });

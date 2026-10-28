@@ -1,4 +1,4 @@
-import { esc, url, pad2, pick, img } from '../html.js';
+import { footerHtml, esc, url, pad2, pick, img } from '../html.js';
 import { monotone } from '../interp.js';
 import { planRun, rowGeometry } from '../run.js';
 
@@ -97,21 +97,35 @@ function pair(c, ch) {
   return `<h2 class="vh">${esc(ch.name)}</h2><div class="pair">${figs}</div>`;
 }
 
-function end(c, ch, page) {
-  const next = c.pages.find((p) => p.key === page.next) || c.categories.find((k) => k.key === page.next);
-  const nextCat = c.categories.find((k) => k.key === page.next);
-  const f = c.footer;
-  return `<h2 class="vh">${esc(ch.name)}</h2>
-  ${next ? `<a class="pill next-pill" href="${url(nextCat ? nextCat.href : `/${page.next}/`)}">Next · ${esc(next.title || next.label)} →</a>` : ''}
-  <p class="end-links label"><a class="wipe" href="#ch-${esc(page.chapters[0].id)}">Back to start</a><a class="wipe" href="${url(c.header.cta.href)}">${esc(c.header.cta.label)}</a></p>
-  <div class="hero-foot end-foot label">
-    <p>${esc(f.left)}</p>
-    <p class="foot-mid">${esc(f.centre || '')}</p>
-    <p class="foot-right">${f.links.map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+function bio(c, ch) {
+  const [p] = pick(c, ch.photo);
+  const paras = (ch.paragraphs || []).map((t) => `<p class="bio-p">${esc(t)}</p>`).join('');
+  return `<div class="bio">
+    <figure class="bio-photo">${p ? fig(p, { lazy: true, small: true, srcset: '(min-width: 1500px) 100vw, 360px' }) : ''}</figure>
+    <div class="bio-text"><h2 class="label chapter-title">${esc(ch.name)}</h2>${paras}</div>
   </div>`;
 }
 
-const BUILD = { hero, zgrid, wide, chapter, zoom, pair, end };
+function how(c, ch) {
+  const items = (ch.items || []).map((it, i) => `<li><span class="row-num label">${pad2(i + 1)}</span><h3 class="label">${esc(it.title)}</h3><p>${esc(it.text)}</p></li>`).join('');
+  return `<div class="how"><h2 class="label chapter-title">${esc(ch.name)}</h2><ol class="how-list">${items}</ol></div>`;
+}
+
+function end(c, ch, page) {
+  const next = c.pages.find((p) => p.key === page.next) || c.categories.find((k) => k.key === page.next);
+  const nextCat = c.categories.find((k) => k.key === page.next);
+  const main = ch.cta
+    ? `<a class="pill next-pill" href="${url(ch.cta.href)}">${esc(ch.cta.label)} →</a>`
+    : next
+      ? `<a class="pill next-pill" href="${url(nextCat ? nextCat.href : `/${page.next}/`)}">Next · ${esc(next.title || next.label)} →</a>`
+      : '';
+  return `<h2 class="vh">${esc(ch.name)}</h2>
+  ${main}
+  <p class="end-links label"><a class="wipe" href="#ch-${esc(page.chapters[0].id)}">Back to start</a>${ch.cta ? '' : `<a class="wipe" href="${url(c.header.cta.href)}">${esc(c.header.cta.label)}</a>`}</p>
+  ${footerHtml(c)}`;
+}
+
+const BUILD = { hero, zgrid, wide, chapter, bio, how, zoom, pair, end };
 
 export function render(c, t, { page }) {
   const cc = { ...c, __tokens: t };
@@ -334,9 +348,9 @@ export function mount(root, ctx) {
     });
 
     // ---- photo runs: frames fade in once; images drift inside their frames; wide photos fade up from .35 ----
-    q('.ch-chapter, .ch-wide').forEach((sec) => {
+    q('.ch-chapter, .ch-wide, .ch-bio').forEach((sec) => {
       const amp = t.runs.parallax * (phone ? 0.5 : 1);
-      sec.querySelectorAll('.frame').forEach((fr) => {
+      sec.querySelectorAll('.frame, .bio-photo').forEach((fr) => {
         const isWide = fr.parentNode.classList.contains('row-wide');
         if (isWide) {
           gsap.fromTo(fr, { opacity: 0.35 }, { opacity: 1, ease: 'none', scrollTrigger: { trigger: fr, start: 'top bottom', end: 'top 55%', scrub: true } });

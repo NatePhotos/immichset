@@ -6,7 +6,7 @@ import { cubicBezier } from '../src/bezier.js';
 
 const root = new URL('../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
-const pages = ['index.html', ...['portraits', 'events', 'travel', 'infants', 'about', 'pricing', 'inquire'].map((p) => `${p}/index.html`)];
+const pages = ['index.html', ...['portraits', 'events', 'travel', 'infants', 'about', 'inquire'].map((p) => `${p}/index.html`)];
 
 test('no page loads Google Fonts', () => {
   for (const f of pages) assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(read(f)), f);

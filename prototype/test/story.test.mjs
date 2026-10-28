@@ -10,14 +10,15 @@ import { renderPage } from '../src/pages.js';
 const site = JSON.parse(readFileSync(new URL('../content/site.json', import.meta.url), 'utf8'));
 const __cfg = new URL('../content/photos.config.json', import.meta.url);
 const config = JSON.parse(readFileSync((await import('node:fs')).existsSync(__cfg) ? __cfg : new URL('../content/photos.config.example.json', import.meta.url), 'utf8'));
-const TYPES = ['hero', 'zgrid', 'wide', 'chapter', 'zoom', 'pair', 'end'];
+const TYPES = ['hero', 'zgrid', 'wide', 'chapter', 'bio', 'how', 'zoom', 'pair', 'end'];
 const specKey = (s) => (typeof s === 'string' ? s.split(':')[0] : s.from);
 
 test('every category has a story page with valid chapters', () => {
   const keys = site.categories.map((c) => c.key);
-  assert.deepEqual(site.pages.map((p) => p.key).sort(), [...keys].sort());
+  assert.deepEqual(site.pages.filter((p) => keys.includes(p.key)).map((p) => p.key).sort(), [...keys].sort());
+  assert.ok(site.pages.some((p) => p.key === 'about'));
   for (const p of site.pages) {
-    assert.ok(keys.includes(p.next), `${p.key}: next`);
+    if (p.key !== 'about') assert.ok(keys.includes(p.next), `${p.key}: next`);
     const ids = new Set();
     assert.equal(p.chapters[0].type, 'hero');
     assert.equal(p.chapters.at(-1).type, 'end');
@@ -25,7 +26,7 @@ test('every category has a story page with valid chapters', () => {
       assert.ok(TYPES.includes(ch.type), ch.type);
       assert.ok(ch.id && ch.name && !ids.has(ch.id), `${p.key}/${ch.id}`);
       ids.add(ch.id);
-      const specs = [ch.props, ch.photos, ch.photo, ch.around, ...(ch.items || []).map((i) => i.photo)].filter(Boolean);
+      const specs = [ch.props, ch.photos, ch.photo, ch.around, ...(ch.type === 'pair' ? ch.items : []).map((i) => i.photo)].filter(Boolean);
       for (const s of specs) assert.ok(config.categories[specKey(s)], `${p.key}/${ch.id}: unknown category`);
       if (ch.type === 'pair') assert.equal(ch.items.length, 2);
       if (ch.type === 'chapter') assert.ok(ch.name && ch.text && ch.photos, `${p.key}/${ch.id}: every chapter needs an intro`);
@@ -74,7 +75,7 @@ test('zoom grid renders 12 tiles and the paragraph in the gap between middle til
 test('every page has chapter intros, and chapters have their own photo ranges', () => {
   for (const p of site.pages) {
     const chs = p.chapters.filter((c) => c.type === 'chapter');
-    assert.ok(chs.length >= 3, p.key);
+    assert.ok(chs.length >= (p.key === 'about' ? 1 : 3), p.key);
     assert.equal(new Set(chs.map((c) => c.photos.start)).size, chs.length, `${p.key}: chapters share a photo start`);
   }
   assert.ok(site.pages.find((p) => p.key === 'portraits').chapters.filter((c) => c.type === 'chapter').length >= 4);

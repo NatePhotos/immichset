@@ -1,6 +1,6 @@
 // Every design value lives here. At boot (and at build time) it is written to CSS variables,
 // so the stylesheet and the GSAP code read the same numbers.
-export const tokens = {
+export const defaults = {
   color: {
     page: '#efede7',
     ink: '#1c1813',
@@ -45,6 +45,7 @@ export const tokens = {
     menuY: 18,
     menuStep: 0.04,
     menuRamp: 0.005,
+    smooth: true,
   },
   // Story pages. Pin lengths are in svh of scroll; prop depth scales the -40vh drift.
   story: {
@@ -110,6 +111,7 @@ export function cssVars(t = tokens) {
     if (Array.isArray(vals) || typeof vals !== 'object') continue;
     for (const [k, v] of Object.entries(vals)) {
       if (v !== null && typeof v === 'object') continue;
+      if (typeof v === 'boolean') continue;
       const val = group === 'dur' ? `${v}s` : group === 'bp' ? `${v}px` : v;
       lines.push(`--${group}-${kebab(k)}:${val};`);
     }
@@ -123,3 +125,73 @@ export function bezier(str) {
   if (!m) throw new Error('not a cubic-bezier: ' + str);
   return m[1].replace(/\s+/g, '');
 }
+
+// ---- theme: content/theme.json is merged over the defaults above ----
+export const FONTS = {
+  Italiana: "'Italiana', 'Cormorant Garamond', Georgia, serif",
+  'Cormorant Garamond': "'Cormorant Garamond', Georgia, serif",
+  'Hanken Grotesk': "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif",
+};
+export const INTENSITY = { subtle: 0.5, normal: 1, strong: 1.5 };
+
+/** Mix a #rrggbb colour toward white. */
+export function lighten(hex, amount = 0.12) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const ch = (shift) => Math.round(((n >> shift) & 255) + (255 - ((n >> shift) & 255)) * amount);
+  return '#' + [16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('');
+}
+
+/** Returns a copy of `base` with the theme's values applied. Missing or partial themes just give the defaults. */
+export function mergeTheme(base, theme) {
+  const t = structuredClone(base);
+  const th = theme && typeof theme === 'object' ? theme : {};
+  const hex = /^#[0-9a-f]{6}$/i;
+  for (const k of ['page', 'ink', 'rose', 'overlay']) if (hex.test(th.color?.[k] || '')) t.color[k] = th.color[k];
+  if (hex.test(th.color?.rose || '')) t.color['rose-hover'] = lighten(th.color.rose);
+  for (const k of ['heading', 'body', 'italic']) if (FONTS[th.font?.[k]]) t.font[k] = FONTS[th.font[k]];
+  const vw = Number(th.logo?.vw);
+  if (vw >= 10 && vw <= 40) t.size.logo = `clamp(200px, ${vw}vw, 340px)`;
+  const m = th.motion || {};
+  const k = INTENSITY[m.intensity] ?? 1;
+  t.story.propDrift *= k;
+  t.story.pairParallax *= k;
+  t.runs.parallax *= k;
+  t.motion.enterY *= k;
+  t.motion.tagShift *= k;
+  t.motion.menuY *= k;
+  t.motion.rollStagger *= k;
+  t.motion.smooth = m.smooth !== false;
+  const num = (v, lo, hi) => (Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
+  const pin = num(m.gridPin, 200, 800);
+  if (pin) { t.zgrid.pin = pin; t.zgrid['pin-phone'] = Math.round(pin * 0.9); }
+  const mid = num(m.gridPace, 0.2, 0.56); // share of the motion that happens in the middle of the scroll
+  if (mid) {
+    const shift = (0.37 - mid) / 2;
+    t.zgrid.pace = [t.zgrid.pace[0], [0, +(0.27 + shift).toFixed(3), +(0.64 - shift).toFixed(3), 1]];
+  }
+  const at = num(m.textAt, 0.4, 0.95);
+  if (at) t.zgrid['text-at'] = at;
+  const pz = num(m.phoneZoom, 1, 3);
+  if (pz) t.zgrid['phone-zoom'] = pz;
+  return t;
+}
+
+let theme;
+let g = null;
+try {
+  // Vite rewrites this call at build time; in plain Node it throws and we read the file instead.
+  g = import.meta.glob('../content/theme.json', { eager: true, import: 'default' });
+} catch {
+  g = null;
+}
+if (g) theme = Object.values(g)[0];
+else if (typeof process !== 'undefined' && process.versions && process.versions.node) {
+  try {
+    const mod = 'node:fs';
+    const { readFileSync } = await import(/* @vite-ignore */ mod);
+    theme = JSON.parse(readFileSync(new URL('../content/theme.json', import.meta.url), 'utf8'));
+  } catch {
+    theme = undefined; // no theme file: defaults
+  }
+}
+export const tokens = mergeTheme(defaults, theme);
