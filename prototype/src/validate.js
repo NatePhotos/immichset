@@ -33,6 +33,7 @@ export function validateConfig(config) {
     if (!c || !isStr(c.album)) e[`categories.${k}.album`] = 'Album id is required';
     else if (/^[^\s]*$/.test(c.album) === false) e[`categories.${k}.album`] = 'No spaces';
     if (!c || !isStr(c.name)) e[`categories.${k}.name`] = 'Album name is required';
+    if (c && c.exclude !== undefined && !(Array.isArray(c.exclude) && c.exclude.every((x) => typeof x === 'string' && x.length < 300))) e[`categories.${k}.exclude`] = 'A list of removed photo ids';
   }
   if (!Object.keys(config.categories || {}).length) e.categories = 'At least one category';
   return e;
@@ -139,8 +140,13 @@ export function validateSite(site, config) {
     (pg.chapters || []).forEach((ch, ci) => {
       const c = `pages.${pi}.chapters.${ci}`;
       if (ch.layout !== undefined && !(Array.isArray(ch.layout) && ch.layout.length <= 12 && ch.layout.every((n) => LAYOUTS.includes(n)))) e[`${c}.layout`] = `Use layout names: ${LAYOUTS.join(', ')}`;
+      if (ch.plan !== undefined) {
+        const names = Object.keys(defaults.runs.layouts);
+        if (!(Array.isArray(ch.plan) && ch.plan.length <= 30 && ch.plan.every((r) => r && names.includes(r.layout) && Array.isArray(r.photos) && r.photos.length <= 3 && r.photos.every((n) => n === null || (Number.isInteger(n) && n >= 0 && n < 200))))) e[`${c}.plan`] = 'Each row needs a layout and photo numbers';
+      }
       if (ch.photos && typeof ch.photos === 'object') {
         if (ch.photos.start !== undefined && !(Number.isInteger(ch.photos.start) && ch.photos.start >= 0 && ch.photos.start < 200)) e[`${c}.photos.start`] = 'A whole number from 0 to 199';
+        if (ch.photos.list !== undefined && !(Array.isArray(ch.photos.list) && ch.photos.list.length <= 30 && ch.photos.list.every((n) => n === null || (Number.isInteger(n) && n >= 0 && n < 200)))) e[`${c}.photos.list`] = 'Pick up to 30 photos';
         if (ch.photos.count !== undefined && !(Number.isInteger(ch.photos.count) && ch.photos.count >= 1 && ch.photos.count <= 30)) e[`${c}.photos.count`] = 'A whole number from 1 to 30';
       }
       short(e, `${c}.cue`, ch.cue, 40);

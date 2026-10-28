@@ -31,7 +31,14 @@ export function pick(c, spec) {
   if (!list.length) return [];
   const start = one ? Number(idx) || 0 : Number(spec.start) || 0;
   const n = one ? 1 : Math.max(1, Number(spec.count) || 1);
-  return Array.from({ length: n }, (_, j) => list[(start + j) % list.length]);
+  const auto = Array.from({ length: n }, (_, j) => list[(start + j) % list.length]);
+  // A hand-picked order ({ list: [photo numbers] }): those first, in order; empty places filled from the range.
+  if (!one && Array.isArray(spec.list) && spec.list.length) {
+    const chosen = spec.list.map((i) => (Number.isInteger(i) ? list[i] : null));
+    const spare = auto.filter((p) => !chosen.includes(p));
+    return Array.from({ length: Math.max(n, chosen.length) }, (_, j) => chosen[j] || spare.shift() || auto[j % auto.length]);
+  }
+  return auto;
 }
 
 /** Footer links, with the Instagram link taken from site.contact. */

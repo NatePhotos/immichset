@@ -20,7 +20,8 @@ export function rowGeometry(layout, layouts = tokens.runs.layouts) {
  * portrait photos and landscape frames take landscapes, falling back to the other kind (cropped) and reusing
  * photos cyclically when the pool is small. `layouts` overrides the automatic choice.
  */
-export function planRun(pool, { rows = tokens.runs.rows, offset = 0, layouts = null } = {}, cfg = tokens.runs) {
+export function planRun(pool, { rows = tokens.runs.rows, offset = 0, layouts = null, hand = null, all = null } = {}, cfg = tokens.runs) {
+  if (Array.isArray(hand) && hand.length) return planHand(pool, hand, all || pool, cfg);
   if (!pool.length) return [];
   const P = pool.filter(isPortrait);
   const L = pool.filter((p) => !isPortrait(p));
@@ -33,4 +34,31 @@ export function planRun(pool, { rows = tokens.runs.rows, offset = 0, layouts = n
   };
   const names = layouts && layouts.length ? layouts : Array.from({ length: rows }, (_, i) => cfg.pattern[(offset + i) % cfg.pattern.length]);
   return names.map((layout) => ({ layout, items: cfg.layouts[layout].map((f) => take(f.kind)) }));
+}
+
+/**
+ * A run arranged by hand: each row is { layout, photos: [photo number | null, ...] }, numbers counting in the
+ * category's photo list (`all`). Empty or missing frames are filled automatically from the chapter's photos.
+ */
+export function planHand(pool, hand, all, cfg = tokens.runs) {
+  const names = Object.keys(cfg.layouts);
+  const used = new Set();
+  const rows = hand.map((r) => {
+    const layout = r && cfg.layouts[r.layout] ? r.layout : names[0];
+    const nums = (r && Array.isArray(r.photos) ? r.photos : []);
+    const items = cfg.layouts[layout].map((_, k) => (Number.isInteger(nums[k]) && all[nums[k]]) || null);
+    items.forEach((p) => p && used.add(p));
+    return { layout, items };
+  });
+  const rest = pool.filter((p) => !used.has(p));
+  const P = rest.filter(isPortrait);
+  const L = rest.filter((p) => !isPortrait(p));
+  let ip = 0, il = 0;
+  const take = (kind) => {
+    const arr = kind === 'p' ? (P.length ? P : L) : L.length ? L : P;
+    if (!arr.length) return null;
+    return arr === P ? P[ip++ % P.length] : L[il++ % L.length];
+  };
+  for (const r of rows) r.items = r.items.map((p, k) => p || take(cfg.layouts[r.layout][k].kind));
+  return rows;
 }

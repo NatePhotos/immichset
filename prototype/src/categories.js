@@ -52,5 +52,73 @@ export function removeCategory(site, config, key) {
   if (site.home.intro) site.home.intro.photos = (site.home.intro.photos || []).filter((x) => x.category !== key);
   if (site.seo && String(site.seo.ogImage || '').split(':')[0] === key) site.seo.ogImage = '';
   for (const c of site.categories) if (c.menuFrom === key) delete c.menuFrom;
+  // Pages that stay (About, other stories) may borrow this category's photos: point them at the first category.
+  const repoint = (o) => {
+    if (Array.isArray(o)) return o.forEach(repoint);
+    if (!o || typeof o !== 'object') return;
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'string' && new RegExp(`^${key}:\\d+$`).test(v)) o[k] = `${first}:${v.split(':')[1]}`;
+      else if (k === 'from' && v === key) o[k] = first;
+      else repoint(v);
+    }
+  };
+  repoint(site.pages);
   return site;
+}
+
+/**
+ * Rewrites every pick of category `key`'s photos. `one(n)` gives the new number for a single pick (cover, hero,
+ * 'key:n'); `many(n)` the new number inside a list (slideshow, hand-arranged rows, tile order), or null to drop it.
+ * `start(n)` moves the first photo of automatic ranges.
+ */
+function remapRefs(site, key, { one, many, start = (n) => n }) {
+  for (const c of site.categories || []) {
+    if (c.key !== key) continue;
+    if (Number.isInteger(c.photo)) c.photo = one(c.photo);
+    if (Array.isArray(c.pool)) { c.pool = c.pool.map(many).filter((n) => n !== null); if (!c.pool.length) delete c.pool; }
+  }
+  for (const p of (site.home && site.home.intro && site.home.intro.photos) || []) if (p.category === key && Number.isInteger(p.index)) p.index = one(p.index);
+  const walk = (o) => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (!o || typeof o !== 'object') return;
+    if (o.from === key) {
+      if (Number.isInteger(o.start)) o.start = start(o.start);
+      if (Array.isArray(o.list)) o.list = o.list.map((n) => (Number.isInteger(n) ? many(n) : null));
+    }
+    if (Array.isArray(o.plan) && o.photos && o.photos.from === key) for (const r of o.plan) if (r && Array.isArray(r.photos)) r.photos = r.photos.map((n) => (Number.isInteger(n) ? many(n) : null));
+    for (const [k, v] of Object.entries(o)) {
+      const m = typeof v === 'string' && /^([a-z0-9-]+):(\d+)$/.exec(v);
+      if (m && m[1] === key) o[k] = `${key}:${one(Number(m[2]))}`;
+      else if (v && typeof v === 'object' && k !== 'plan') walk(v);
+    }
+  };
+  walk(site.pages);
+  if (site.seo) walk({ seo: site.seo });
+  return site;
+}
+
+/**
+ * After photo number `i` is removed from category `key`, keep every pick pointing at the same photo: numbers after
+ * it move down one. A single pick of the removed photo moves to the next photo along (or the first, at the end);
+ * in lists it is dropped. `left` is how many photos the category has now.
+ */
+export function shiftPhotoRefs(site, key, i, left) {
+  const down = (n) => (n > i ? n - 1 : n);
+  return remapRefs(site, key, {
+    one: (n) => (n === i && n >= left ? 0 : down(n)),
+    many: (n) => (n === i ? null : down(n)),
+    start: down,
+  });
+}
+
+/** The new position of every photo after moving photo `from` to position `to`. */
+export const moveMap = (from, to) => (n) => (n === from ? to : from < to ? (n > from && n <= to ? n - 1 : n) : n >= to && n < from ? n + 1 : n);
+
+/**
+ * After photo `from` is moved to position `to`, keep every pick on the same photo. Automatic ranges keep their
+ * place in the list, so they show the new order.
+ */
+export function movePhotoRefs(site, key, from, to) {
+  const m = moveMap(from, to);
+  return remapRefs(site, key, { one: m, many: m });
 }

@@ -62,7 +62,8 @@ function row(c, layout, items, first) {
 
 function chapter(c, ch, page, first, index) {
   const pool = pick(c, ch.photos);
-  const rows = planRun(pool, { rows: ch.rows, offset: index, layouts: ch.layout });
+  const all = (c.photos && ch.photos && c.photos[ch.photos.from]) || [];
+  const rows = planRun(pool, { rows: ch.rows, offset: index, layouts: ch.layout, hand: ch.plan, all });
   return `<div class="chapter-intro"><h2 class="label chapter-title">${esc(ch.name)}</h2>${ch.text ? `<p class="chapter-text">${esc(ch.text)}</p>` : ''}</div>
   <div class="run">${rows.map((r) => row(c, r.layout, r.items, false)).join('')}</div>`;
 }
