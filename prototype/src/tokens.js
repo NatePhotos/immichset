@@ -28,6 +28,8 @@ export const defaults = {
   tracking: { heading: '.012em', label: '.18em' },
   // Cascade of horizontal offsets (vw) for the home list, repeated if there are more lines.
   cascade: [0, 3.2, -1.6, 4],
+  // home slideshow: seconds before the next photo, and photos per category
+  home: { dwell: 4.5, pool: 5 },
   ease: {
     out: 'cubic-bezier(.16,1,.3,1)',
     soft: 'cubic-bezier(.22,1,.36,1)',

@@ -3,6 +3,15 @@ import { footerLinks, esc, url, pad2, photo, img } from '../html.js';
 const letters = (word) =>
   [...word].map((ch) => `<span class="lt">${ch === ' ' ? '&nbsp;' : esc(ch)}</span>`).join('');
 
+/** The cover first, then a few more landscape photos from the category for the slideshow. */
+export function pool(c, k, t) {
+  const all = (c.photos && c.photos[k.key]) || [];
+  const cover = photo(c, k.key, k.photo ?? 0);
+  const rest = all.filter((p) => p !== cover && Number(p.w) >= Number(p.h));
+  const n = Math.max(1, (t && t.home && t.home.pool) || 5);
+  return [cover, ...rest].filter(Boolean).slice(0, n).map((p) => ({ src: p.src, w: p.w, h: p.h }));
+}
+
 export function render(c, t) {
   const cats = c.categories;
   const def = Math.max(0, cats.findIndex((k) => k.key === c.home.defaultCategory));
@@ -25,9 +34,9 @@ export function render(c, t) {
         : '';
       return `<li class="cat" style="--shift:${Number(shift)}">
       <div class="cat-in">
-        <a class="cat-link" href="${url(k.href)}" data-i="${i}">
+        <a class="cat-link" href="${url(k.href)}" data-i="${i}" data-pool="${esc(JSON.stringify(pool(c, k, t)))}">
           <span class="cat-num label" aria-hidden="true">${pad2(i + 1)}</span>
-          <span class="cat-word"><span class="vh">${esc(k.label)}</span><span class="roll roll-a" aria-hidden="true">${letters(k.label)}</span><span class="roll roll-b" aria-hidden="true">${letters(k.label)}</span></span>
+          <span class="cat-word"><span class="vh">${esc(k.label)}</span><span class="roll roll-a" aria-hidden="true">${letters(k.label)}</span><span class="roll roll-b" aria-hidden="true">${letters(k.label)}</span><span class="cat-dwell" aria-hidden="true"></span></span>
           <span class="cat-tag" aria-hidden="true"><span class="tag-rule"></span><span class="tag-text label">${esc(k.tagline)}</span></span>
         </a>
         ${sub}
@@ -85,7 +94,6 @@ export function mount(root, ctx) {
 
   // --- background crossfade (new layer fades in over the old one, then the rest are cleared) ---
   let z = 1;
-  let current = def;
   const media = (layer) => {
     const im = layer.querySelector('.hero-img');
     if (im && !im.getAttribute('src') && im.dataset.src) im.src = im.dataset.src;
@@ -101,47 +109,106 @@ export function mount(root, ctx) {
       else v.pause();
     });
   playOnly(def);
-  const activate = (idx) => {
-    if (idx === current) return;
-    current = idx;
-    const layer = layers[idx];
-    const im = media(layer);
-    const go = () => {
-      if (current !== idx) return;
-      layer.style.zIndex = ++z;
-      playOnly(idx);
-      gsap.to(layer, {
-        opacity: 1,
-        duration: reduced ? 0 : t.dur.fade,
-        ease: 'soft',
-        overwrite: true,
-        onComplete: () => {
-          if (current !== idx) return;
-          layers.forEach((l) => l !== layer && gsap.set(l, { opacity: 0 }));
-        },
-      });
-    };
-    if (!layer.classList.contains('is-on')) gsap.set(layer, { opacity: 0 });
-    layer.classList.add('is-on');
-    if (im && !im.complete) {
-      im.addEventListener('load', go, { once: true });
-      im.addEventListener('error', go, { once: true });
-    } else go();
-  };
-
   links.forEach((a, i) => {
-    const on = () => { activate(i); setRoll(i, true); };
+    const on = () => setRoll(i, true);
     const off = () => setRoll(i, false);
     a.addEventListener('mouseenter', on);
     a.addEventListener('focus', on);
     a.addEventListener('mouseleave', off);
     a.addEventListener('blur', off);
   });
-  const back = () => activate(def);
-  cats.addEventListener('mouseleave', back);
-  cats.addEventListener('focusout', (e) => {
-    if (!cats.contains(e.relatedTarget)) back();
+  // --- slideshow: a thin line under the active word fills, then the next photo fades in.
+  // Hovering a category cycles through that category's photos; when nothing is hovered the
+  // page plays through the categories on its own. Off under reduced motion. ---
+  const pools = links.map((a) => { try { return JSON.parse(a.dataset.pool || '[]'); } catch { return []; } });
+  const dwells = links.map((a) => a.querySelector('.cat-dwell'));
+  const at = pools.map((_, i) => (i === def ? 0 : -1)); // photo showing per category; -1 = not shown yet, so the cover comes first
+  const bg = hero.querySelector('.hero-bg');
+  const extra = new Map(); // "cat:photo" -> layer, built on demand for photos past the cover
+  const layerFor = (ci, pi) => {
+    if (pi === 0) return layers[ci];
+    const key = ci + ':' + pi;
+    if (extra.has(key)) return extra.get(key);
+    const p = pools[ci][pi];
+    const l = document.createElement('div');
+    l.className = 'hero-layer';
+    l.innerHTML = `<img class="hero-img" alt="" decoding="async" width="${Number(p.w) || 0}" height="${Number(p.h) || 0}">`;
+    l.querySelector('img').src = p.src;
+    bg.appendChild(l);
+    extra.set(key, l);
+    return l;
+  };
+  let shown = layers[def];
+  const show = (ci, pi) => {
+    const layer = layerFor(ci, pi);
+    if (layer === shown) return;
+    shown = layer;
+    const im = layer.querySelector('.hero-img');
+    const go = () => {
+      if (shown !== layer) return;
+      layer.style.zIndex = ++z;
+      playOnly(pi === 0 ? ci : -1);
+      gsap.fromTo(layer, { opacity: 0 }, {
+        opacity: 1, duration: reduced ? 0 : t.dur.fade, ease: 'soft', overwrite: true,
+        onComplete: () => { if (shown === layer) [...bg.children].forEach((l) => l !== layer && gsap.set(l, { opacity: 0 })); },
+      });
+    };
+    layer.classList.add('is-on');
+    gsap.set(layer, { opacity: 0 });
+    if (pi === 0) media(layer);
+    if (im && !im.complete) { im.addEventListener('load', go, { once: true }); im.addEventListener('error', go, { once: true }); } else go();
+  };
+  let active = def;
+  let hovering = -1;
+  let timer = null;
+  let paused = false;
+  const dwellTime = (t.home && t.home.dwell) || 4.5;
+  const clearBars = () => dwells.forEach((d, i) => { if (d && i !== active) gsap.to(d, { scaleX: 0, opacity: 0, duration: 0.3, overwrite: true }); });
+  const startBar = () => {
+    if (timer) timer.kill();
+    timer = null;
+    clearBars();
+    const d = dwells[active];
+    if (!d || reduced) return;
+    gsap.set(d, { scaleX: 0, opacity: 1 });
+    timer = gsap.to(d, { scaleX: 1, duration: dwellTime, ease: 'none', onComplete: next, paused });
+  };
+  const next = () => {
+    if (hovering >= 0) {
+      // stay on the hovered category, move to its next photo
+      const n = pools[active].length;
+      if (n > 1) { at[active] = (at[active] + 1) % n; show(active, at[active]); }
+    } else {
+      // move on to the next category, showing the next photo in its pool each time round
+      setRoll(active, false);
+      active = (active + 1) % links.length;
+      at[active] = (at[active] + 1) % Math.max(1, pools[active].length);
+      show(active, at[active]);
+    }
+    startBar();
+  };
+  const enter = (i) => {
+    hovering = i;
+    if (i !== active) { const was = active; active = i; setRoll(was, false); at[i] = Math.max(0, at[i]); show(i, at[i]); }
+    startBar();
+  };
+  const leave = () => {
+    hovering = -1;
+    startBar();
+  };
+  links.forEach((a, i) => {
+    a.addEventListener('mouseenter', () => enter(i));
+    a.addEventListener('focus', () => enter(i));
   });
+  cats.addEventListener('mouseleave', leave);
+  cats.addEventListener('focusout', (e) => { if (!cats.contains(e.relatedTarget)) leave(); });
+  // pause while the hero is off screen, the tab is hidden or the menu is open
+  const setPaused = (p) => { paused = p; if (timer) (p ? timer.pause() : timer.resume()); };
+  const io = new IntersectionObserver(([e]) => setPaused(!e.isIntersecting || document.hidden), { threshold: 0.2 });
+  io.observe(hero);
+  document.addEventListener('visibilitychange', () => setPaused(document.hidden));
+  document.querySelectorAll('dialog').forEach((d) => new MutationObserver(() => setPaused(d.open || document.hidden)).observe(d, { attributes: true, attributeFilter: ['open'] }));
+  if (!reduced) startBar();
 
   // --- entrance ---
   if (!reduced) {
