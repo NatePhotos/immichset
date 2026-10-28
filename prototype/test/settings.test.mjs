@@ -153,15 +153,16 @@ test('inquire form has real labels, required marks and live error regions', () =
   }
   assert.match(html, /aria-required="true"/);
   assert.match(html, /<form class="inq-form" novalidate/);
-  for (const k of site.categories) assert.ok(html.includes(`<option value="${k.label}">`));
+  assert.match(html, /<textarea id="f-looking" name="looking" required/);
+  assert.doesNotMatch(html, /<select/);
 });
 
 test('inquiry validation and mailto body', () => {
   const empty = validateInquiry({});
-  for (const id of ['name', 'email', 'type', 'date', 'location', 'message']) assert.ok(empty[id], id);
+  for (const id of ['name', 'email', 'looking', 'date', 'location', 'message']) assert.ok(empty[id], id);
   assert.ok(!empty.phone && !empty.heard, 'phone and "how did you hear" are optional');
-  assert.ok(validateInquiry({ name: 'A', email: 'nope', type: 'x', date: '2027-01-01', location: 'y', message: 'z' }).email);
-  const good = { name: 'Sam Doe', email: 'sam@example.com', phone: '', type: 'Portraits', date: '2027-05-01', location: 'Brooklyn & beyond', heard: '', message: 'Hello there\nsecond line' };
+  assert.ok(validateInquiry({ name: 'A', email: 'nope', looking: 'x', date: '2027-01-01', location: 'y', message: 'z' }).email);
+  const good = { name: 'Sam Doe', email: 'sam@example.com', phone: '', looking: 'A family portrait session', date: '2027-05-01', location: 'Brooklyn & beyond', heard: '', message: 'Hello there\nsecond line' };
   assert.deepEqual(validateInquiry(good), {});
   const m = buildMailto('hello@example.com', good, 'NatePhotos');
   assert.ok(m.startsWith('mailto:hello@example.com?subject='));

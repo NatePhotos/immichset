@@ -4,8 +4,8 @@ export const FIELDS = [
   { id: 'name', label: 'Name', type: 'text', required: true, autocomplete: 'name' },
   { id: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email' },
   { id: 'phone', label: 'Phone', type: 'tel', required: false, autocomplete: 'tel' },
-  { id: 'type', label: 'Session type', type: 'select', required: true },
   { id: 'date', label: 'Preferred date', type: 'date', required: true },
+  { id: 'looking', label: 'What kind of photography are you looking for?', type: 'textarea', rows: 3, required: true, missing: 'Tell me what kind of photography you are looking for.', placeholder: 'A family portrait session, an event, a newborn shoot…' },
   { id: 'location', label: 'Location', type: 'text', required: true, autocomplete: 'off' },
   { id: 'heard', label: 'How did you hear about me', type: 'text', required: false, autocomplete: 'off' },
   { id: 'message', label: 'Message', type: 'textarea', required: true },
@@ -18,7 +18,7 @@ export function validateInquiry(f) {
   const e = {};
   for (const fld of FIELDS) {
     const v = String((f && f[fld.id]) || '').trim();
-    if (fld.required && !v) e[fld.id] = `${fld.label} is required.`;
+    if (fld.required && !v) e[fld.id] = fld.missing || `${fld.label} is required.`;
   }
   if (!e.email && f.email && !EMAIL.test(String(f.email).trim())) e.email = 'Enter an email address like name@example.com.';
   if (!e.date && f.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(f.date).trim())) e.date = 'Enter a date.';
@@ -37,15 +37,12 @@ export function buildMailto(to, f, siteName = '') {
 
 export function render(c) {
   const q = c.inquire;
-  const types = c.categories.map((k) => `<option value="${esc(k.label)}">${esc(k.label)}</option>`).join('') + '<option value="Something else">Something else</option>';
   const field = (f) => {
     const mark = f.required ? '<span class="req" aria-hidden="true"> *</span><span class="vh"> (required)</span>' : '<span class="opt"> (optional)</span>';
     const common = `id="f-${f.id}" name="${f.id}"${f.required ? ' required aria-required="true"' : ''} aria-describedby="e-${f.id}"`;
     const ctl =
-      f.type === 'select'
-        ? `<select ${common}><option value="">Choose…</option>${types}</select>`
-        : f.type === 'textarea'
-          ? `<textarea ${common} rows="5"></textarea>`
+      f.type === 'textarea'
+          ? `<textarea ${common} rows="${f.rows || 5}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}></textarea>`
           : `<input ${common} type="${f.type}"${f.autocomplete ? ` autocomplete="${f.autocomplete}"` : ''}>`;
     return `<div class="field field-${f.id}"><label for="f-${f.id}">${esc(f.label)}${mark}</label>${ctl}<p class="err" id="e-${f.id}" aria-live="polite"></p></div>`;
   };

@@ -362,7 +362,7 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
 .inq-form{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:1.8rem 2.4rem}
 .inq-note{grid-column:1/-1;color:rgba(28,24,19,.6)}
 .field{display:grid;gap:.4rem;align-content:start}
-.field-message,.field-location,.field-heard{grid-column:1/-1}
+.field-message,.field-looking,.field-location,.field-heard{grid-column:1/-1}
 .field label{font:400 var(--size-label)/1.4 var(--font-body);letter-spacing:var(--tracking-label);text-transform:uppercase}
 .req{color:var(--color-rose)}
 .opt{opacity:.55;text-transform:none;letter-spacing:.04em}
