@@ -12,7 +12,7 @@ const link = (l) => isStr(l.label) && isStr(l.href) && url(l.href) !== '#' ;
 test('site.json has the required shape', () => {
   assert.ok(isStr(site.name) && isStr(site.ariaLabel) && isStr(site.logo));
   assert.ok(site.header.links.every(link) && link(site.header.cta) && isStr(site.header.menuLabel));
-  assert.ok(site.menu.secondary.every(link) && link(site.menu.signIn));
+  assert.ok(site.menu.secondary.every(link) && ((!site.menu.signIn.label && !site.menu.signIn.href) || link(site.menu.signIn))); // sign-in can be left empty
   assert.ok(site.footer.links.every(link) && isStr(site.footer.left));
   assert.ok(site.categories.length >= 1);
 });

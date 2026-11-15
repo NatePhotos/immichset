@@ -1,4 +1,4 @@
-import { footerLinks, esc, url, pad2, photo, img } from '../html.js';
+import { footerLinks, linkTag, esc, url, pad2, photo, img } from '../html.js';
 
 const letters = (word) =>
   [...word].map((ch) => `<span class="lt">${ch === ' ' ? '&nbsp;' : esc(ch)}</span>`).join('');
@@ -54,7 +54,7 @@ export function render(c, t) {
   <div class="hero-foot label">
     <p>${esc(f.left)}</p>
     <p class="foot-mid">${esc(f.centre || '')}</p>
-    <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+    <p class="foot-right">${footerLinks(c).map(linkTag).join('<span aria-hidden="true"> · </span>')}</p>
   </div>
 </section>`;
 }

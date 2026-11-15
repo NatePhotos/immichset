@@ -1,9 +1,10 @@
-import { esc, pad2 } from '../html.js';
+import { esc, pad2, shown } from '../html.js';
 
 export function render(c, t, { page }) {
   if (t && t.story && t.story.card === false) return '';
+  if (page && page.photosOnly) return ''; // no chapters to list
   const chs = page.chapters;
-  const nav = chs.map((ch, i) => [ch, i]).filter(([ch]) => ch.nav !== false);
+  const nav = chs.map((ch, i) => [ch, i]).filter(([ch, i]) => ch.nav !== false && shown(chs, i));
   const rail = nav
     .map(([ch, i]) => `<li><a class="tick" href="#ch-${esc(ch.id)}" data-i="${i}"><span class="tick-dash" aria-hidden="true"><span class="tick-line"></span></span><span class="tick-name">${esc(ch.name)}</span></a></li>`)
     .join('');

@@ -2,6 +2,7 @@ import { esc, url, photo, img } from '../html.js';
 
 export function render(c, t) {
   const i = c.home.intro;
+  if (!i || i.show === false) return ''; // switched off: the home page is a single screen
   const cells = i.photos
     .map((s) => {
       const p = photo(c, s.category, s.index);

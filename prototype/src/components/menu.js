@@ -1,4 +1,4 @@
-import { footerLinks, esc, url, pad2, photo, img } from '../html.js';
+import { footerLinks, linkTag, esc, url, pad2, photo, img } from '../html.js';
 import { logo, pill } from './header.js';
 
 const plus = '<span class="plus" aria-hidden="true"></span>';
@@ -15,9 +15,12 @@ export function render(c, t) {
         .filter(Boolean)
         .map((p) => `<a class="thumb" href="${url(k.href)}" tabindex="-1" aria-hidden="true">${img(p, { small: true })}</a>`)
         .join('');
+      const link = `<a class="row-link" href="${url(k.href)}"><span class="row-num label">${pad2(i + 1)}</span><span class="row-label">${esc(k.label)}</span></a>`;
+      // Plain rows by default. With menu.rowPreviews on, a + opens thumbnails and a gallery link under the row.
+      if (!(t && t.menu && t.menu.rowPreviews)) return `<li class="menu-row"><div class="row-head">${link}</div></li>`;
       return `<li class="menu-row" data-row>
       <div class="row-head">
-        <a class="row-link" href="${url(k.href)}"><span class="row-num label">${pad2(i + 1)}</span><span class="row-label">${esc(k.label)}</span></a>
+        ${link}
         <button class="row-toggle" type="button" aria-expanded="false" aria-controls="panel-${esc(k.key)}"><span class="vh">${esc(k.label)}</span>${plus}</button>
       </div>
       <div class="row-panel" id="panel-${esc(k.key)}" inert>
@@ -40,14 +43,14 @@ export function render(c, t) {
       <a class="menu-home" href="/" aria-label="${esc(m.homeLabel)}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 10v9.5h12V10"/></svg></a>
     </div>
     <div class="hdr-center">${logo(c)}</div>
-    <div class="hdr-right"><a class="label u hdr-link menu-signin" href="${url(m.signIn.href)}">${esc(m.signIn.label)}</a>${pill(c.header.cta)}</div>
+    <div class="hdr-right">${m.signIn && m.signIn.label && m.signIn.href ? `<a class="label u hdr-link menu-signin" href="${url(m.signIn.href)}">${esc(m.signIn.label)}</a>` : ''}${pill(c.header.cta)}</div>
   </div>
   <div class="menu-body">
     <ul class="menu-rows">${rows}</ul>
     <ul class="menu-sec">${sec}</ul>
     <div class="menu-foot label">
       <p>${esc(m.footerLeft || f.left)}</p>
-      <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+      <p class="foot-right">${footerLinks(c).map(linkTag).join('<span aria-hidden="true"> · </span>')}</p>
     </div>
   </div>
 </dialog>`;

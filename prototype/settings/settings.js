@@ -4,8 +4,10 @@ import { defaults, FONTS, lighten } from '/src/tokens.js';
 import { buildSchema, EASING_PRESETS, setOverride } from '/src/theme-schema.js';
 import { addCategory, removeCategory, checkNewKey, shiftPhotoRefs, movePhotoRefs } from '/src/categories.js';
 import { pick } from '/src/html.js';
+import { ZG_OFFSTAGE } from '/src/components/story.js';
 import { planRun, rowGeometry } from '/src/run.js';
-import { FIELDS } from '/src/components/inquire.js';
+import { PHONE_STYLES } from '/src/phone.js';
+import { FIELDS, SENT_THANKS } from '/src/components/inquire.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -73,7 +75,8 @@ function field(o) {
     }
     case 'select': case 'layout': case 'portraitlandscape': {
       const opts = o.options || (sc && sc.options) || [];
-      ctl = `<select ${attrs}>${opts.map((x) => `<option${x === val ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+      const names = o.labels || (sc && sc.labels) || {};
+      ctl = `<select ${attrs}>${opts.map((x) => `<option value="${esc(x)}"${x === val ? ' selected' : ''}>${esc(names[x] ?? x)}</option>`).join('')}</select>`;
       break;
     }
     case 'font': ctl = `<select ${attrs}>${Object.keys(FONTS).map((n) => `<option${FONTS[n] === val ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`; break;
@@ -121,6 +124,28 @@ function picker(path, key, selected, { multi = false } = {}) {
   }).join('')}</div>${uploader(key)}`;
 }
 // ---------- arranging photos by hand ----------
+// Plain names for the row layouts, grouped by the kind of photos they hold. Layouts added in tokens.js without a
+// name here still appear, under "Other".
+const LAYOUT_NAMES = {
+  Landscape: { wide: 'Full width', 'landscape-centre': 'One large, centred', 'landscape-left': 'One large, left', 'landscape-right': 'One large, right', 'small-landscape': 'One small, centred', 'pair-landscape': 'Two, staggered', 'landscape-trio': 'Three in a row' },
+  Portrait: { 'small-centre': 'One, centred', 'pair-tall': 'Two, big and smaller', 'two-portrait': 'Two, same size', 'pair-mixed': 'Two, smaller and big', triple: 'Three in a row' },
+  Mixed: { 'landscape-portrait': 'Landscape, then portrait', 'portrait-landscape': 'Portrait, then landscape' },
+};
+function phoneGroup() {
+  const named = Object.entries(LAYOUT_NAMES).map(([g, m]) => [g, Object.entries(m).filter(([k]) => LAYOUTS.includes(k))]);
+  const other = LAYOUTS.filter((k) => !named.some(([, l]) => l.some(([n]) => n === k))).map((k) => [k, k]);
+  if (other.length) named.push(['Other', other]);
+  return `<p class="note">How each row layout is arranged on phones, everywhere it is used. A hand-arranged row can override this under its page. Use “Phone view” above the preview to see it.</p>` +
+    named.map(([g, list]) => `<h3>${esc(g)}</h3>` + list.map(([k, name]) => field({ ovr: `runs.phone.${k}`, kind: 'select', label: name, options: Object.keys(PHONE_STYLES), labels: PHONE_STYLES, help: k })).join('')).join('') +
+    `<h3>Other phone settings</h3>${tok('runs.phone-factor')}${tok('zgrid.phone-zoom')}${tok('zgrid.pin-phone')}`;
+}
+function layoutOptions(sel) {
+  const named = new Set(Object.values(LAYOUT_NAMES).flatMap(Object.keys));
+  const groups = Object.entries(LAYOUT_NAMES).map(([g, m]) => [g, Object.entries(m).filter(([k]) => LAYOUTS.includes(k))]);
+  const other = LAYOUTS.filter((k) => !named.has(k)).map((k) => [k, k]);
+  if (other.length) groups.push(['Other', other]);
+  return groups.map(([g, list]) => `<optgroup label="${g}">${list.map(([k, name]) => `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(name)}</option>`).join('')}</optgroup>`).join('');
+}
 let SLOT = null; // the frame or tile waiting for a photo: { pi, ci, kind: 'row' | 'grid', r, k }
 const isSlot = (o) => SLOT && Object.keys(o).every((k) => SLOT[k] === o[k]);
 const thumb = (key, n) => { const p = Number.isInteger(n) ? (S.photos[key] || [])[n] : null; return p ? `<img src="${esc(p.sm)}" alt="">` : '<span class="auto">auto</span>'; };
@@ -137,6 +162,11 @@ function strip(pi, ci, key) {
   <div class="thumbs strip${here ? ' armed' : ''}">${list.map((p, i) => `<button type="button" data-act="place" data-pi="${pi}" data-ci="${ci}" data-i="${i}" title="Photo ${i + 1}"><img src="${esc(p.sm)}" alt="Photo ${i + 1}" loading="lazy"><b class="n">${i + 1}</b></button>`).join('')}</div>
   ${here ? btn('Set this place to auto', `data-act="place" data-pi="${pi}" data-ci="${ci}" data-i="-1"`) : ''}`;
 }
+function phoneSelect(pi, ci, ri, r) {
+  const global = ovGet(`runs.phone.${r.layout}`) || 'auto';
+  const opts = [['', `Same as Phone settings (${PHONE_STYLES[global] || global})`], ...Object.entries(PHONE_STYLES)];
+  return `<label class="phone-sel"><span>On phones</span><select data-path="site.pages.${pi}.chapters.${ci}.plan.${ri}.phone" aria-label="Row ${ri + 1} on phones">${opts.map(([v, name]) => `<option value="${esc(v)}"${(r.phone || '') === v ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+}
 function rowEditor(pi, ci) {
   const ch = S.site.pages[pi].chapters[ci];
   const key = ch.photos.from;
@@ -147,7 +177,7 @@ function rowEditor(pi, ci) {
   const rows = ch.plan.map((r, ri) => {
     const g = rowGeometry(r.layout);
     const frames = g.frames.map((f, k) => `<button type="button" class="slot${isSlot({ pi, ci, kind: 'row', r: ri, k }) ? ' on' : ''}" style="left:${f.l}%;top:${f.t}%;width:${f.w}%;aspect-ratio:${f.ar}" data-act="slot" data-pi="${pi}" data-ci="${ci}" data-kind="row" data-r="${ri}" data-k="${k}" title="${f.kind === 'p' ? 'Portrait' : 'Landscape'} frame">${thumb(key, r.photos[k])}</button>`).join('');
-    return `<div class="prow"><div class="prow-head"><span class="lbl">Row ${ri + 1}</span><select data-path="site.pages.${pi}.chapters.${ci}.plan.${ri}.layout" aria-label="Row ${ri + 1} layout">${LAYOUTS.map((l) => `<option${l === r.layout ? ' selected' : ''}>${l}</option>`).join('')}</select><span class="row">${ri > 0 ? btn('Up', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="-1"`) : ''}${ri < n - 1 ? btn('Down', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="1"`) : ''}${btn('Remove', `data-act="rowdel" data-pi="${pi}" data-ci="${ci}" data-r="${ri}"`)}</span></div><div class="pgeo" style="aspect-ratio:${g.aspect}">${frames}</div></div>`;
+    return `<div class="prow"><div class="prow-head"><span class="lbl">Row ${ri + 1}</span><select data-path="site.pages.${pi}.chapters.${ci}.plan.${ri}.layout" aria-label="Row ${ri + 1} layout">${layoutOptions(r.layout)}</select><span class="row">${ri > 0 ? btn('Up', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="-1"`) : ''}${ri < n - 1 ? btn('Down', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="1"`) : ''}${btn('Remove', `data-act="rowdel" data-pi="${pi}" data-ci="${ci}" data-r="${ri}"`)}</span></div><div class="pgeo" style="aspect-ratio:${g.aspect}">${frames}</div>${phoneSelect(pi, ci, ri, r)}</div>`;
   }).join('');
   return `<div class="arr"><span class="pl"><span class="fh"><label>Photo placement (by hand)</label>${btn('Back to automatic', `data-act="planoff" data-pi="${pi}" data-ci="${ci}"`)}</span></span>${rows}<div class="row">${btn('Add row', `data-act="rowadd" data-pi="${pi}" data-ci="${ci}"`)}</div>${strip(pi, ci, key)}</div>`;
 }
@@ -156,15 +186,21 @@ function gridEditor(pi, ci) {
   const key = ch.photos.from;
   const list = ch.photos.list;
   if (!Array.isArray(list) || !list.length) {
-    return `<div class="arr"><span class="pl"><span class="fh"><label>Grid photos</label></span><span class="help">Automatic: photos ${(ch.photos.start || 0) + 1}–${(ch.photos.start || 0) + 12} from “${esc(key)}”.</span></span>${btn('Arrange by hand', `data-act="gridon" data-pi="${pi}" data-ci="${ci}"`)}</div>`;
+    return `<div class="arr"><span class="pl"><span class="fh"><label>Grid photos</label></span><span class="help">Automatic: photos from number ${(ch.photos.start || 0) + 1} in “${esc(key)}”, ${12 - ZG_OFFSTAGE.length} of them on screen.</span></span>${btn('Arrange by hand', `data-act="gridon" data-pi="${pi}" data-ci="${ci}"`)}</div>`;
   }
   const tile = (k) => `<button type="button" class="slot${isSlot({ pi, ci, kind: 'grid', k }) ? ' on' : ''}" data-act="slot" data-pi="${pi}" data-ci="${ci}" data-kind="grid" data-k="${k}" title="Tile ${k + 1}">${thumb(key, list[k])}</button>`;
-  const col = (from, mid) => `<div class="gcol">${[0, 1, 2, 3].map((j) => (mid && j === 2 ? '<span class="gtext">text</span>' : '') + tile(from + j)).join('')}</div>`;
-  return `<div class="arr"><span class="pl"><span class="fh"><label>Grid photos (by hand)</label>${btn('Back to automatic', `data-act="gridoff" data-pi="${pi}" data-ci="${ci}"`)}</span><span class="help">Left, middle and right columns, top to bottom. The paragraph opens between the middle tiles.</span></span><div class="pgrid">${col(0)}${col(4, true)}${col(8)}</div>${strip(pi, ci, key)}</div>`;
+  // Only the places that come on screen; the rest fill themselves (see ZG_OFFSTAGE).
+  const col = (from, mid) => `<div class="gcol">${[0, 1, 2, 3].map((j) => (mid && j === 2 ? '<span class="gtext">text</span>' : '') + (ZG_OFFSTAGE.includes(from + j) ? '' : tile(from + j))).join('')}</div>`;
+  return `<div class="arr"><span class="pl"><span class="fh"><label>Grid photos (by hand)</label>${btn('Back to automatic', `data-act="gridoff" data-pi="${pi}" data-ci="${ci}"`)}</span><span class="help">The ${12 - ZG_OFFSTAGE.length} places that come on screen: left, middle and right columns, top to bottom. The paragraph opens between the middle tiles.</span></span><div class="pgrid">${col(0)}${col(4, true)}${col(8)}</div>${strip(pi, ci, key)}</div>`;
 }
 const specIndex = (spec) => Number(String(spec || '').split(':')[1] || 0);
 const specKey = (spec, fallback) => String(spec || fallback).split(':')[0];
 const catKeys = () => S.site.categories.map((c) => c.key);
+/** What a category is called on the site (its label), falling back to its key. */
+const catName = (key) => { const c = S.site.categories.find((x) => x.key === key); return (c && c.label) || key; };
+const named = (key) => (catName(key).toLowerCase() === key ? catName(key) : `${catName(key)} (${key})`);
+/** A page's section name: a category page goes by the category's label, other pages by their title. */
+const pageName = (pg) => (catKeys().includes(pg.key) ? catName(pg.key) : pg.title || pg.key);
 
 // ---------- curated groups ----------
 function look() {
@@ -172,7 +208,7 @@ function look() {
     tok('color.page'), tok('color.ink'), field({ ovr: 'color.rose', special: 'rose', help: 'Accent colour for hovers and highlights. The hover shade is derived from it.' }), tok('color.overlay'), tok('color.light'),
     tok('font.heading'), tok('font.body'), tok('font.italic'),
     tok('logo.vw'), tok('logo.max'),
-    tok('size.cat'), tok('size.title'), tok('size.title-photo'), tok('size.label'), tok('size.body'), tok('size.menu'),
+    tok('size.cat'), tok('size.title'), tok('size.chapter'), tok('story.chapterNumbers'), tok('story.chapterWord'), tok('size.title-photo'), tok('size.label'), tok('size.body'), tok('size.menu'),
     tok('tracking.heading'), tok('tracking.label'),
     tok('shade.alpha'), tok('shade.story'), tok('scrim.dark'), tok('scrim.light'),
   ].join('');
@@ -188,17 +224,17 @@ function motion() {
     field({ ovr: 'zgrid.pace', special: 'pace', kind: 'number', min: 0.2, max: 0.56, step: 0.01, label: 'Grid pace', help: 'Share of the motion that happens in the middle of the scroll. Lower makes the middle slower.' }),
     tok('zgrid.phone-zoom'), tok('zgrid.text-at'), tok('zgrid.text-open'), tok('zgrid.text-words'), tok('zgrid.text-close'),
     tok('runs.parallax'), tok('runs.phone-factor'), tok('runs.wide-fade'),
-    tok('story.card'), tok('header.hide'),
+    tok('story.card'), tok('header.hide'), tok('header.homeIcon'),
   ].join('');
 }
 function headerGroup() {
   return `${text('Menu button label', 'site.header.menuLabel')}${text('Logo alt text', 'site.ariaLabel', { help: 'Read by screen readers instead of the logo image.' })}
   <h3>Links on the right</h3>${linkList('site.header.links', 'Link', 8)}
   ${text('Button text', 'site.header.cta.label')}${text('Button link', 'site.header.cta.href')}
-  ${tok('logo.vw')}${tok('logo.max')}${tok('logo.phone-vw')}${tok('logo.phone-max')}${tok('header.hide')}`;
+  ${tok('logo.vw')}${tok('logo.max')}${tok('logo.phone-vw')}${tok('logo.phone-max')}${tok('header.hide')}${tok('header.homeIcon')}`;
 }
 function siteGroup() {
-  return `${text('Site name', 'site.name')}${text('Instagram URL', 'site.contact.instagram', { type: 'url' })}${text('Contact email (placeholder)', 'site.contact.email', { type: 'email' })}
+  return `${text('Site name', 'site.name')}${text('Instagram URL', 'site.contact.instagram', { type: 'url' })}${text('Contact email (placeholder)', 'site.contact.email', { type: 'email' })}${text('Phone (optional)', 'site.contact.phone', { type: 'tel', placeholder: '(555) 123-4567' })}
   <h3>Footer lines</h3>${text('Left line', 'site.footer.left')}${text('Centre line', 'site.footer.centre')}${linkList('site.footer.links', 'Footer link', 6)}`;
 }
 function seoGroup() {
@@ -209,11 +245,19 @@ function seoGroup() {
   ${picker('site.seo.ogImage', ogCat, S.site.seo.ogImage && specKey(S.site.seo.ogImage) === ogCat ? specIndex(S.site.seo.ogImage) : -1)}<em class="err" data-err="site.seo.ogImage"></em>
   ${area('Home page description', 'site.home.description', { rows: 3 })}`;
 }
+function introFields() {
+  const i = S.site.home.intro;
+  if (!i) return '';
+  const on = i.show !== false;
+  return `<h3>Below the home screen</h3>${field({ path: 'site.home.intro.show', kind: 'bool', label: 'Show a section below the home screen', def: true, help: 'Off makes the home page a single screen that doesn’t scroll.' })}` +
+    (on ? `${text('Small heading', 'site.home.intro.eyebrow')}${area('Text', 'site.home.intro.text', { rows: 3 })}${text('Link label', 'site.home.intro.link.label')}${text('Link', 'site.home.intro.link.href')}` : '');
+}
 function homeGroup() {
   const n = S.site.categories.length;
   const cats = catKeys();
   return `${field({ path: 'site.home.defaultCategory', kind: 'select', options: cats, label: 'Default background', help: 'Which category’s photo shows when nothing is hovered.' })}
   ${tok('cascade')}${tok('home.slideshow')}${tok('home.dwell')}${tok('home.pool')}${tok('motion.dim')}
+  ${introFields()}
   <h3>Categories</h3>` +
   S.site.categories.map((c, i) => {
     const p = `site.categories.${i}`;
@@ -230,11 +274,19 @@ function homeGroup() {
 }
 function menuGroup() {
   const cats = catKeys();
-  return `${text('Close button label', 'site.menu.closeLabel')}${text('Home icon label', 'site.menu.homeLabel')}${text('Grid link label', 'site.menu.gridLabel')}
+  return `${tok('menu.rowPreviews')}${text('Close button label', 'site.menu.closeLabel')}${text('Home icon label', 'site.menu.homeLabel')}${text('Grid link label', 'site.menu.gridLabel')}
   ${text('Sign-in label', 'site.menu.signIn.label')}${text('Sign-in link', 'site.menu.signIn.href')}
   <h3>Rows (one per category, in order)</h3>` +
-  S.site.categories.map((c, i) => card(`${String(i + 1).padStart(2, '0')} · ${c.key}`, `${text('Row label (blank = category label)', `site.categories.${i}.menuLabel`)}${text('Row link (blank = category link)', `site.categories.${i}.menuHref`)}${field({ path: `site.categories.${i}.menuFrom`, kind: 'select', options: ['', ...cats], label: 'Thumbnails from', help: 'Blank uses this category’s own photos.' })}`, '')).join('') +
+  S.site.categories.map((c, i) => card(`${String(i + 1).padStart(2, '0')} · ${named(c.key)}`, `${text('Row label (blank = category label)', `site.categories.${i}.menuLabel`)}${text('Row link (blank = category link)', `site.categories.${i}.menuHref`)}${field({ path: `site.categories.${i}.menuFrom`, kind: 'select', options: ['', ...cats], label: 'Thumbnails from', help: 'Blank uses this category’s own photos.' })}`, '')).join('') +
   `<h3>Secondary links</h3>${linkList('site.menu.secondary', 'Link', 8)}<h3>Menu footer</h3>${text('Left line (blank = site footer)', 'site.menu.footerLeft')}`;
+}
+/** How the page opens: full-screen photo, full-screen title, or a simple heading like the Inquire page. */
+const OPENINGS = { photo: 'Full-screen photo with the title', plain: 'Full-screen title, no photo', simple: 'Simple title, like the Inquire page' };
+function heroPhoto(pi, hero, key) {
+  if (!hero || hero.type !== 'hero' || hero.style === 'props') return '';
+  const cur = hero.style || 'photo';
+  const sel = `<div class="f" data-search="opening photo hero title"><div class="fh"><label for="hero-${pi}">Opening</label></div><select id="hero-${pi}" data-heroph="${pi}">${Object.entries(OPENINGS).map(([v, n]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><p class="help">The photo you picked is kept when it isn't shown.</p></div>`;
+  return sel + (cur === 'photo' ? `<span class="pl"><span class="fh"><label>Hero photo</label></span></span>${picker(`site.pages.${pi}.chapters.0.photo`, specKey(hero.photo, key), specIndex(hero.photo))}` : '');
 }
 function storyPage(pi) {
   const pg = S.site.pages[pi];
@@ -245,22 +297,37 @@ function storyPage(pi) {
   const bio = chs.findIndex((c) => c.type === 'bio');
   const how = chs.findIndex((c) => c.type === 'how');
   const chapters = chs.map((ch, ci) => [ch, ci]).filter(([ch]) => ch.type === 'chapter');
-  let h = `${text('Page title', `site.pages.${pi}.title`)}${area('Meta description', `site.pages.${pi}.description`, { rows: 2 })}${text('Hero title', `site.pages.${pi}.chapters.0.title`)}${text('Hero label', `site.pages.${pi}.chapters.0.label`)}
-  <span class="pl"><span class="fh"><label>Hero photo</label></span></span>${picker(`site.pages.${pi}.chapters.0.photo`, specKey(hero.photo, key), specIndex(hero.photo))}`;
-  if (zg >= 0) h += `<h3>Zoom grid</h3>${text('Grid label', `site.pages.${pi}.chapters.${zg}.label`)}${area('Grid paragraph', `site.pages.${pi}.chapters.${zg}.text`)}${text('Scroll cue', `site.pages.${pi}.chapters.${zg}.cue`)}${chs[zg].photos ? gridEditor(pi, zg) : ''}`;
+  let h = `${text('Page title', `site.pages.${pi}.title`)}${area('Meta description', `site.pages.${pi}.description`, { rows: 2 })}${text('Title', `site.pages.${pi}.chapters.0.title`)}${text('Line under the title', `site.pages.${pi}.chapters.0.label`)}
+  ${heroPhoto(pi, hero, key)}`;
+  if (zg >= 0) {
+    const on = chs[zg].show !== false;
+    h += `<h3>Zoom grid</h3>${field({ path: `site.pages.${pi}.chapters.${zg}.show`, kind: 'bool', label: 'Show the scroll grid', def: true, help: 'Off hides the grid and the wide photo after it on this page. Its words and photos are kept, so turning it back on restores it.' })}`;
+    if (on) h += `${text('Grid label', `site.pages.${pi}.chapters.${zg}.label`)}${area('Grid paragraph', `site.pages.${pi}.chapters.${zg}.text`)}${text('Scroll cue', `site.pages.${pi}.chapters.${zg}.cue`)}${chs[zg].photos ? gridEditor(pi, zg) : ''}`;
+  }
   const wd = chs.findIndex((c) => c.type === 'wide');
-  if (wd >= 0) h += `<h3>Wide photo</h3><span class="pl"><span class="fh"><label>Full-width photo after the grid</label></span></span>${picker(`site.pages.${pi}.chapters.${wd}.photo`, specKey(chs[wd].photo, key), specIndex(chs[wd].photo))}`;
+  if (wd >= 0) {
+    const gridOff = chs[wd - 1] && chs[wd - 1].type === 'zgrid' && chs[wd - 1].show === false;
+    h += '<h3>Wide photo</h3>';
+    if (gridOff) h += '<p class="note">Hidden while the scroll grid is off.</p>';
+    else {
+      h += field({ path: `site.pages.${pi}.chapters.${wd}.show`, kind: 'bool', label: 'Show the wide photo', def: true, help: 'The full-width photo after the scroll grid.' });
+      if (chs[wd].show !== false) h += `<span class="pl"><span class="fh"><label>Full-width photo after the grid</label></span></span>${picker(`site.pages.${pi}.chapters.${wd}.photo`, specKey(chs[wd].photo, key), specIndex(chs[wd].photo))}`;
+    }
+  }
   if (bio >= 0) {
     h += `<h3>Bio</h3>${text('Section name', `site.pages.${pi}.chapters.${bio}.name`)}<span class="pl"><span class="fh"><label>Portrait</label></span></span>${picker(`site.pages.${pi}.chapters.${bio}.photo`, specKey(chs[bio].photo, key), specIndex(chs[bio].photo))}`;
     h += chs[bio].paragraphs.map((_, k) => card(`Paragraph ${k + 1}`, area('Text', `site.pages.${pi}.chapters.${bio}.paragraphs.${k}`), btn('Remove', `data-act="delpara" data-pi="${pi}" data-ci="${bio}" data-k="${k}"`))).join('') + btn('Add paragraph', `data-act="addpara" data-pi="${pi}" data-ci="${bio}"`);
   }
   if (how >= 0) {
-    h += `<h3>How I work</h3>${text('Section name', `site.pages.${pi}.chapters.${how}.name`)}` + chs[how].items.map((_, k) => card(`Item ${k + 1}`, `${text('Title', `site.pages.${pi}.chapters.${how}.items.${k}.title`)}${text('Text', `site.pages.${pi}.chapters.${how}.items.${k}.text`)}`, btn('Remove', `data-act="delitem" data-pi="${pi}" data-ci="${how}" data-k="${k}"`))).join('') + btn('Add item', `data-act="additem" data-pi="${pi}" data-ci="${how}"`);
+    const howOn = chs[how].show !== false;
+    h += `<h3>How I work</h3>${field({ path: `site.pages.${pi}.chapters.${how}.show`, kind: 'bool', label: 'Show this section', def: true, help: 'Off hides it on the page. Its words are kept, so turning it back on restores it.' })}`;
+    if (howOn) h += `${text('Section name', `site.pages.${pi}.chapters.${how}.name`)}` + chs[how].items.map((_, k) => card(`Item ${k + 1}`, `${text('Title', `site.pages.${pi}.chapters.${how}.items.${k}.title`)}${text('Text', `site.pages.${pi}.chapters.${how}.items.${k}.text`)}`, btn('Remove', `data-act="delitem" data-pi="${pi}" data-ci="${how}" data-k="${k}"`))).join('') + btn('Add item', `data-act="additem" data-pi="${pi}" data-ci="${how}"`);
   }
-  h += '<h3>Chapters</h3>' + chapters.map(([ch, ci], k) => {
+  const plain = !!pg.photosOnly;
+  h += '<h3>Chapters</h3>' + (chapters.length ? field({ path: `site.pages.${pi}.photosOnly`, kind: 'bool', label: 'Photos only', def: false, help: 'Leaves out the chapter titles, chapter text and chapter menu, so the photos run one after another. The chapters below still set which photos go where; turning this off brings the titles and text back.' }) : '') + chapters.map(([ch, ci], k) => {
     const p = `site.pages.${pi}.chapters.${ci}`;
     return card(`${k + 1}. ${ch.name}`,
-      `${text('Name', `${p}.name`)}${area('Text', `${p}.text`)}${ch.plan && ch.plan.length ? '' : `${num('Rows of photos', `${p}.rows`, { min: 1, max: 12, help: 'Blank uses the default (runs.rows).' })}
+      `${text(plain ? 'Name (only shown in settings)' : 'Name', `${p}.name`)}${plain ? '' : area('Text', `${p}.text`)}${ch.plan && ch.plan.length ? '' : `${num('Rows of photos', `${p}.rows`, { min: 1, max: 12, help: 'Blank uses the default (runs.rows).' })}
       ${field({ path: `${p}.layout`, kind: 'csv', label: 'Layouts (optional)', placeholder: LAYOUTS.slice(0, 3).join(', '), help: `Force the row layouts, in order: ${LAYOUTS.join(', ')}. Blank picks automatically.` })}`}
       ${ch.plan && ch.plan.length ? '' : `${num('First photo (number)', `${p}.photos.start`, { min: 0, max: 199 })}${num('Photos to use', `${p}.photos.count`, { min: 1, max: 30 })}`}
       ${ch.photos ? rowEditor(pi, ci) : ''}`,
@@ -269,9 +336,15 @@ function storyPage(pi) {
   return h;
 }
 const INQ = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Preferred date'], ['looking', 'Photography wanted'], ['location', 'Location'], ['heard', 'How did you hear'], ['message', 'Message']];
+function contactFields() {
+  const on = S.site.inquire.contact?.show !== false;
+  return `<h3>Contact details at the bottom</h3>${field({ path: 'site.inquire.contact.show', kind: 'bool', label: 'Show contact details under the form', def: true, help: 'Email, phone and Instagram, at the bottom of the Inquire page. Anything left blank is not shown.' })}` +
+    (on ? `${text('Heading', 'site.inquire.contact.heading', { def: 'Get in touch', help: 'Clear it to show no heading.' })}${text('Email', 'site.contact.email', { type: 'email' })}${text('Phone', 'site.contact.phone', { type: 'tel', placeholder: '(555) 123-4567', help: 'Shown as you type it, and opens the phone app when tapped.' })}${text('Instagram', 'site.contact.instagram', { type: 'url', help: 'The full address, e.g. https://www.instagram.com/yourname. It shows as @yourname.' })}` : '');
+}
 function inquireGroup() {
   const locked = new Set(['name', 'email', 'message']);
-  return `${text('Title', 'site.inquire.title')}${area('Sentence under the title', 'site.inquire.intro')}${text('Submit button', 'site.inquire.submit')}${area('Thank-you message', 'site.inquire.thanks')}${area('Meta description', 'site.inquire.description', { rows: 2 })}
+  return `${text('Title', 'site.inquire.title')}${area('Sentence under the title', 'site.inquire.intro')}${text('Submit button', 'site.inquire.submit')}${area('Thank-you message (local test site, opens their mail app)', 'site.inquire.thanks')}${area('Thank-you message (published site, sent for them)', 'site.inquire.thanksSent', { def: SENT_THANKS })}${area('Meta description', 'site.inquire.description', { rows: 2 })}
+  ${contactFields()}
   <h3>Form fields</h3>` + INQ.map(([id, name]) => {
     const p = `site.inquire.fields.${id}`;
     const fl = S.site.inquire.fields?.[id] || {};
@@ -281,24 +354,27 @@ function inquireGroup() {
 function photoKeys() {
   return [...new Set([...catKeys(), ...Object.keys(S.config.categories || {})])];
 }
+// Photos left behind by a category that was removed: shown so they can be cleared out.
+const orphanKeys = () => Object.keys(S.photos).filter((k) => (S.photos[k] || []).length && !photoKeys().includes(k));
 function skipped(key) {
   const n = ((S.config.categories || {})[key]?.exclude || []).length;
   return n ? `<p class="note">${n} removed Immich photo${n === 1 ? ' is' : 's are'} skipped when you pull. ${btn('Bring them back', `data-act="unexclude" data-key="${esc(key)}"`)} (then Save and pull again)</p>` : '';
 }
-function library(key) {
+function library(key, { orphan = false } = {}) {
   const list = S.photos[key] || [];
   const up = list.filter((p) => p.uploaded).length;
   const grid = list.length
-    ? `<div class="lib" role="list">${list.map((p, i) => `<figure role="listitem" draggable="true" data-key="${esc(key)}" data-i="${i}"${p.uploaded ? ' class="up"' : ''}><img src="${esc(p.sm)}" alt="Photo ${i + 1}" loading="lazy"><figcaption>${i + 1}${p.uploaded ? ' · uploaded' : ''}</figcaption>${btn('Remove', `data-act="photodel" data-key="${esc(key)}" data-src="${esc(p.src)}" data-i="${i}" aria-label="Remove photo ${i + 1}"`)}<span class="mv">${i > 0 ? btn('←', `data-act="photomove" data-key="${esc(key)}" data-i="${i}" data-to="${i - 1}" aria-label="Move photo ${i + 1} earlier"`) : ''}${i < list.length - 1 ? btn('→', `data-act="photomove" data-key="${esc(key)}" data-i="${i}" data-to="${i + 1}" aria-label="Move photo ${i + 1} later"`) : ''}</span></figure>`).join('')}</div>`
+    ? `<div class="lib" role="list">${list.map((p, i) => `<figure role="listitem" draggable="true" data-key="${esc(key)}" data-i="${i}"${p.uploaded ? ' class="up"' : ''}><img src="${esc(p.sm)}" alt="Photo ${i + 1}" loading="lazy"><figcaption>${i + 1}${p.uploaded ? ' · added' : ''}</figcaption><span class="mv">${i > 0 ? btn('←', `data-act="photomove" data-key="${esc(key)}" data-i="${i}" data-to="${i - 1}" aria-label="Move photo ${i + 1} earlier"`) : ''}${i < list.length - 1 ? btn('→', `data-act="photomove" data-key="${esc(key)}" data-i="${i}" data-to="${i + 1}" aria-label="Move photo ${i + 1} later"`) : ''}</span>${btn('Remove', `data-act="photodel" data-key="${esc(key)}" data-src="${esc(p.src)}" data-i="${i}" aria-label="Remove photo ${i + 1}"`)}</figure>`).join('')}</div>`
     : '<p class="note">No photos yet.</p>';
   return `<span class="pl"><span class="fh"><label>Photos (${list.length}${up ? `, ${up} uploaded` : ''})</label></span><span class="help">Uploads go on the end of the list and stay when you pull again. JPEG, PNG, HEIC and WebP all work. Drag photos (or use ← →) to change their order: automatic chapters and the grid use this order, and covers and hand-placed photos follow the photo you picked. Removing an Immich photo also keeps it out of future pulls.</span></span>${grid}${skipped(key)}
-  ${uploader(key)}`;
+  ${orphan ? '' : uploader(key)}`;
 }
 function albums() {
   const inConfig = new Set(Object.keys(S.config.categories || {}));
   return (S.configIsExample ? '<p class="note">photos.config.json is missing (it is gitignored); saving creates it from the example.</p>' : '') +
     `${num('Max photos per category', 'config.max', { min: 1, max: 30, help: 'Pulled from Immich. Uploads don’t count toward this.' })}` +
-    photoKeys().map((k) => card(k, `${inConfig.has(k) ? `${text('Immich album id', `config.categories.${k}.album`)}${text('Album name', `config.categories.${k}.name`)}` : ''}${library(k)}`)).join('') +
+    photoKeys().map((k) => card(named(k), `${inConfig.has(k) ? `${text('Immich album id', `config.categories.${k}.album`)}${text('Album name', `config.categories.${k}.name`)}` : ''}${library(k)}`)).join('') +
+    orphanKeys().map((k) => card(`${k} (category removed)`, `<p class="note">These photos belong to a category that no longer exists, so nothing on the site uses them.</p>${btn(`Remove all ${S.photos[k].length} photos`, `data-act="orphandel" data-key="${esc(k)}"`)}${library(k, { orphan: true })}`)).join('') +
     `<div class="row">${btn('Pull photos again', 'data-act="pull"')}</div><pre id="pullout" aria-live="polite" hidden></pre>`;
 }
 function advanced() {
@@ -308,8 +384,8 @@ function advanced() {
 }
 
 const GROUPS = () => [
-  ['Look', look()], ['Motion', motion()], ['Site', siteGroup()], ['SEO', seoGroup()], ['Header', headerGroup()], ['Home', homeGroup()], ['Menu', menuGroup()],
-  ...S.site.pages.map((pg, pi) => [`Page · ${pg.title}`, storyPage(pi)]),
+  ['Look', look()], ['Motion', motion()], ['Phone', phoneGroup()], ['Site', siteGroup()], ['SEO', seoGroup()], ['Header', headerGroup()], ['Home', homeGroup()], ['Menu', menuGroup()],
+  ...S.site.pages.map((pg, pi) => [`page:${pg.key}`, storyPage(pi), `Page · ${pageName(pg)}`]),
   ['Inquire page', inquireGroup()], ['Photos', albums()], ['Advanced', advanced()],
 ];
 
@@ -317,7 +393,7 @@ let openSet = new Set(store.get('settings.open', ['Look']));
 function render() {
   const top = $('.panel').scrollTop;
   uid = 0;
-  $('#groups').innerHTML = GROUPS().map(([name, body]) => `<details data-group="${esc(name)}"${openSet.has(name) ? ' open' : ''}><summary>${esc(name)}</summary><div class="body">${body}</div></details>`).join('');
+  $('#groups').innerHTML = GROUPS().map(([name, body, label]) => `<details data-group="${esc(name)}"${openSet.has(name) ? ' open' : ''}><summary>${esc(label || name)}</summary><div class="body">${body}</div></details>`).join('');
   applySearch();
   $('.panel').scrollTop = top;
   fillPages();
@@ -383,11 +459,13 @@ function sync(_f, target) {
 function onEdit(e) {
   const el = e.target;
   if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+  if (el.dataset.heroph !== undefined) { if (e.type === 'change') { S.site.pages[el.dataset.heroph].chapters[0].style = el.value; mark(); render(); } return; }
   if (el.dataset.preset) { const t = document.getElementById(el.dataset.preset); if (el.value) { t.value = el.value; t.dispatchEvent(new Event('input', { bubbles: true })); } el.value = ''; return; }
   if (el.dataset.ogcat !== undefined) { ogCat = el.value; render(); return; }
   const ovrKey = el.dataset.ovr;
   const path = el.dataset.path;
   if (!ovrKey && !path) return;
+  const was = path ? getPath(S, path) : undefined;
   const kind = el.dataset.kind;
   if (kind === 'colortext' && e.type !== 'change') { /* live-update only when it is a valid colour */ }
   if (kind === 'color') { /* picker */ }
@@ -411,6 +489,32 @@ function onEdit(e) {
   if (f) sync(f, el);
   mark();
   if (path && /\.plan\.\d+\.layout$/.test(path) && e.type === 'change') render(); // new layout, new frames
+  if (path && /\.plan\.\d+\.phone$/.test(path) && v === '') setPath(S, path, undefined); // back to the Phone settings
+  if (path === 'site.inquire.contact.show' && e.type === 'change') { if (v === true) setPath(S, path, undefined); render(); return; }
+  if (path === 'site.home.intro.show' && e.type === 'change') { if (v === true) setPath(S, path, undefined); render(); return; }
+  if (path && /^site\.pages\.\d+\.photosOnly$/.test(path) && e.type === 'change') { if (v === false) setPath(S, path, undefined); render(); return; }
+  if (path && /^site\.pages\.\d+\.chapters\.\d+\.show$/.test(path) && e.type === 'change') { if (v === true) setPath(S, path, undefined); render(); } // on is the default, so it isn't stored
+  if (path && /^site\.(categories\.\d+\.label|pages\.\d+\.title)$/.test(path)) followName(path, was, e.type === 'change');
+}
+/**
+ * Renaming a category carries over to its page title and hero title when they still matched the old name, and
+ * section names update as you type (the rest of the panel when you leave the field).
+ */
+function followName(path, was, done) {
+  const m = /^site\.categories\.(\d+)\.label$/.exec(path);
+  if (m) {
+    const c = S.site.categories[m[1]];
+    const pg = S.site.pages.find((p) => p.key === c.key);
+    if (pg && typeof was === 'string') {
+      if (pg.title === was) pg.title = c.label;
+      const hero = pg.chapters && pg.chapters[0];
+      if (hero && hero.type === 'hero' && hero.title === was) hero.title = c.label;
+      document.querySelectorAll(`[data-path="site.pages.${S.site.pages.indexOf(pg)}.title"], [data-path="site.pages.${S.site.pages.indexOf(pg)}.chapters.0.title"]`).forEach((x) => { if (x !== document.activeElement) x.value = getPath(S, x.dataset.path) ?? ''; });
+    }
+  }
+  S.site.pages.forEach((pg) => { const d = document.querySelector(`#groups > details[data-group="page:${CSS.escape(pg.key)}"] > summary`); if (d) d.textContent = `Page · ${pageName(pg)}`; });
+  fillPages();
+  if (done) render();
 }
 $('#groups').addEventListener('input', onEdit);
 $('#groups').addEventListener('change', onEdit);
@@ -443,7 +547,7 @@ const ACT = {
   gridon({ pi, ci }) {
     const ch = S.site.pages[pi].chapters[ci];
     const all = S.photos[ch.photos.from] || [];
-    ch.photos.list = pick({ photos: S.photos }, { ...ch.photos, count: 12 }).map((p) => all.indexOf(p)).map((n) => (n < 0 ? null : n));
+    ch.photos.list = pick({ photos: S.photos }, { ...ch.photos, count: 12 }).map((p) => all.indexOf(p)).map((n, k) => (n < 0 || ZG_OFFSTAGE.includes(k) ? null : n));
     SLOT = null;
   },
   gridoff({ pi, ci }) { delete S.site.pages[pi].chapters[ci].photos.list; SLOT = null; },
@@ -454,7 +558,9 @@ const ACT = {
     const v = i < 0 ? null : i;
     if (SLOT.kind === 'grid') {
       ch.photos.list[SLOT.k] = v;
-      SLOT = SLOT.k < 11 ? { ...SLOT, k: SLOT.k + 1 } : null;
+      let k = SLOT.k + 1;
+      while (ZG_OFFSTAGE.includes(k)) k++;
+      SLOT = k < 12 ? { ...SLOT, k } : null;
     } else {
       const row = ch.plan[SLOT.r];
       const frames = rowGeometry(row.layout).frames.length;
@@ -515,6 +621,7 @@ $('#groups').addEventListener('click', async (e) => {
   if (d.act === 'pull') return pull(b);
   if (d.act === 'photodel') return photoDel(d);
   if (d.act === 'photomove') return photoMove(d.key, d.i, d.to);
+  if (d.act === 'orphandel') return orphanDel(d.key, b);
   ACT[d.act](d);
   mark();
   render();
@@ -543,6 +650,18 @@ async function photoDel({ key, src, i }) {
   await refreshPhotos();
   mark();
   status('Photo removed.', 'good');
+}
+async function orphanDel(key, b) {
+  const list = S.photos[key] || [];
+  if (!confirm(`Remove all ${list.length} photos left from “${key}”?\n\nUploaded files are deleted; Immich photos stay in Immich.`)) return;
+  b.disabled = true;
+  let failed = 0;
+  for (const p of [...list].reverse()) {
+    const r = await fetch('/__photo-remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: key, src: p.src }) });
+    if (!(await r.json().catch(() => ({}))).ok) failed++;
+  }
+  await refreshPhotos();
+  status(failed ? `${failed} could not be removed.` : `Removed the photos left from “${key}”.`, failed ? 'bad' : 'good');
 }
 async function photoMove(key, from, to) {
   const r = await fetch('/__photo-move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: key, from, to }) });
@@ -647,7 +766,7 @@ function where(path) {
 }
 function cleanSite() {
   // drop empty optional values so site.json stays tidy
-  const optional = /^(video|menuLabel|menuHref|menuFrom|footerLeft|description|placeholder)$/;
+  const optional = /^(video|menuLabel|menuHref|menuFrom|footerLeft|description|placeholder|phone)$/;
   const strip = (o) => {
     if (Array.isArray(o)) o.forEach(strip);
     else if (o && typeof o === 'object') for (const k of Object.keys(o)) { if (o[k] === undefined || (o[k] === '' && optional.test(k))) delete o[k]; else strip(o[k]); }
@@ -699,11 +818,16 @@ function fillPages() {
   const sel = $('#page');
   const keep = sel.value || store.get('settings.page', 'home');
   const pages = ['home', ...catKeys(), 'about', 'inquire'];
-  sel.innerHTML = pages.map((p) => `<option value="${esc(p)}">${esc(p[0].toUpperCase() + p.slice(1))}</option>`).join('');
+  const title = (p) => (catKeys().includes(p) ? catName(p) : (S.site.pages.find((x) => x.key === p) || {}).title || p[0].toUpperCase() + p.slice(1));
+  sel.innerHTML = pages.map((p) => `<option value="${esc(p)}">${esc(title(p))}</option>`).join('');
   sel.value = pages.includes(keep) ? keep : 'home';
 }
 $('#page').addEventListener('change', () => { store.set('settings.page', $('#page').value); $('#frame').src = pageUrl($('#page').value); });
 $('#reload').addEventListener('click', () => $('#frame').contentWindow.location.reload());
+// Phone view: the preview at iPhone width, so phone layouts can be checked while editing.
+const setPhone = (on) => { $('.preview').classList.toggle('phone', on); $('#phoneview').setAttribute('aria-pressed', String(on)); store.set('settings.phone', on); };
+$('#phoneview').addEventListener('click', () => setPhone(!$('.preview').classList.contains('phone')));
+setPhone(store.get('settings.phone', false));
 // This page must not reload when the site files change (it would lose unsaved edits).
 if (import.meta.hot) import.meta.hot.on('vite:beforeFullReload', () => { throw new Error('settings page stays put'); });
 

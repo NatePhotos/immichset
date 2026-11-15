@@ -1,14 +1,15 @@
-import { esc, pick } from './html.js';
+import { esc, pick, photoHero } from './html.js';
 import * as header from './components/header.js';
 import * as hero from './components/hero.js';
 import * as intro from './components/intro.js';
 import * as menu from './components/menu.js';
 import * as story from './components/story.js';
 import * as nav from './components/chapters-nav.js';
+import * as lightbox from './components/lightbox.js';
 import * as inquire from './components/inquire.js';
 import * as stub from './components/stub.js';
 
-export const components = [header, hero, intro, story, nav, inquire, menu];
+export const components = [header, hero, intro, story, nav, lightbox, inquire, menu];
 
 /** Names of every page the prototype links to. */
 export function pageNames(c) {
@@ -25,7 +26,7 @@ export function preloadImages(name, c) {
   }
   const page = (c.pages || []).find((x) => x.key === name);
   const hero = page && page.chapters[0];
-  if (hero && hero.type === 'hero' && hero.style !== 'props') {
+  if (photoHero(hero)) {
     const p = first(hero.photo || hero.props);
     return p ? [p.src] : [];
   }
@@ -62,13 +63,13 @@ export function seoTags(name, c) {
 
 export function renderPage(name, c, t) {
   if (name === 'home') {
-    return `${header.render(c, t, { tone: 'dark' })}<main>${hero.render(c, t)}${intro.render(c, t)}</main>${menu.render(c, t)}`;
+    return `${header.render(c, t, { tone: 'dark', home: true })}<main>${hero.render(c, t)}${intro.render(c, t)}</main>${menu.render(c, t)}`;
   }
   const page = (c.pages || []).find((p) => p.key === name);
   if (page) {
     const first = page.chapters[0];
-    const tone = first.type === 'hero' && first.style !== 'props' ? 'dark' : 'light';
-    return `${header.render(c, t, { tone })}${story.render(c, t, { page })}${nav.render(c, t, { page })}${menu.render(c, t)}`;
+    const tone = photoHero(first) ? 'dark' : 'light';
+    return `${header.render(c, t, { tone })}${story.render(c, t, { page })}${nav.render(c, t, { page })}${lightbox.render(c, t)}${menu.render(c, t)}`;
   }
   if (name === 'inquire') return `${header.render(c, t, { tone: 'light' })}${inquire.render(c, t)}${menu.render(c, t)}`;
   const cat = c.categories.find((k) => k.key === name);

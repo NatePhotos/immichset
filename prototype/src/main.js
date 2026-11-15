@@ -1,4 +1,3 @@
-import './style.css';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
@@ -34,9 +33,10 @@ const has = (sel) => document.querySelector(sel);
 const load = [['header', () => import('./components/header.js')], ['menu', () => import('./components/menu.js')]];
 if (has('.hero')) load.push(['hero', () => import('./components/hero.js')], ['intro', () => import('./components/intro.js')]);
 if (has('.story')) load.push(['story', () => import('./components/story.js')], ['nav', () => import('./components/chapters-nav.js')]);
+if (has('dialog.lb')) load.push(['lightbox', () => import('./components/lightbox.js')]);
 // Mount order matters: header (tone triggers), the page, the chapter nav, then the menu.
 if (has('.inquire')) load.push(['inquire', () => import('./components/inquire.js')]);
-const order = ['header', 'hero', 'intro', 'story', 'nav', 'inquire', 'menu'];
+const order = ['header', 'hero', 'intro', 'story', 'nav', 'lightbox', 'inquire', 'menu'];
 load.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
 Promise.all(load.map(([, f]) => f())).then((mods) => mods.forEach((m) => m.mount(document, ctx)));
 

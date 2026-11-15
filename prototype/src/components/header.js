@@ -8,14 +8,19 @@ export function pill(link, cls = '') {
   return `<a class="pill ${cls}" href="${url(link.href)}">${esc(link.label)}</a>`;
 }
 
-export function render(c, t, { tone = 'dark' } = {}) {
+const HOME_ICON = '<svg class="hdr-home-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 11.2 12 4l8.5 7.2"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/></svg>';
+
+/** home: true on the home page itself, where a link back to it would be pointless. */
+export function render(c, t, { tone = 'dark', home = false } = {}) {
   const h = c.header;
+  const homeLink = !home && !(t && t.header && t.header.homeIcon === false) ? `<a class="hdr-home" href="/" aria-label="Home">${HOME_ICON}</a>` : '';
   return `<header class="site-header" data-tone="${tone === 'light' ? 'light' : 'dark'}">
   <div class="hdr-left"><button class="menu-btn" type="button" aria-haspopup="dialog" aria-controls="menu"><span aria-hidden="true" class="menu-ico">≡</span> <span class="label">${esc(h.menuLabel)}</span></button></div>
   <div class="hdr-center">${logo(c)}</div>
   <nav class="hdr-right" aria-label="Main">
     ${h.links.map((l) => `<a class="label u hdr-link" href="${url(l.href)}">${esc(l.label)}</a>`).join('')}
     ${pill(h.cta)}
+    ${homeLink}
   </nav>
 </header>`;
 }

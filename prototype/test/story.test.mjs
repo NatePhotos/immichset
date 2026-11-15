@@ -127,7 +127,7 @@ test('chapter pages render intros and runs with the right image copies', () => {
   const c = JSON.parse(JSON.stringify(site));
   c.photos = { portraits: Array.from({ length: 14 }, (_, i) => ({ src: `/p/${i}.jpg`, w: i % 2 ? 2400 : 1600, h: i % 2 ? 1600 : 2400, sm: { src: `/p/${i}-sm.jpg`, w: 720, h: 480 } })) };
   const html = renderPage('portraits', c, tokens);
-  assert.match(html, /<h2 class="label chapter-title">The Light<\/h2>/);
+  assert.match(html, /<h2 class="chapter-title">The Light<\/h2>/);
   assert.ok((html.match(/class="row row-/g) || []).length >= 20);
   assert.match(html, /data-nav="0"/);
   const wideRow = html.slice(html.indexOf('row-wide'), html.indexOf('row-wide') + 600);

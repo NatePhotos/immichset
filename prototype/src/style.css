@@ -43,6 +43,9 @@ h1,h2,p,figure{margin:0}
 .hdr-left{display:flex;align-items:center;gap:1.4rem;justify-self:start}
 .hdr-center{justify-self:center}
 .hdr-right{display:flex;align-items:center;gap:1.8rem;justify-self:end}
+.hdr-home{display:inline-grid;place-items:center;width:2rem;height:2rem;margin-left:-.4rem;color:inherit;transition:color var(--dur-micro)}
+.hdr-home:hover,.hdr-home:focus-visible{color:var(--color-rose-hover)}
+.hdr-home-ico{display:block}
 .menu-btn,.menu-close{display:inline-flex;align-items:center;gap:.5rem;padding:.4rem 0}
 .menu-ico{font-size:1.5rem;line-height:1}
 .menu-btn .label,.menu-close .label{transition:color var(--dur-micro)}
@@ -92,6 +95,9 @@ html:not(.js) .cat-link:hover .roll-b{visibility:visible}
 .foot-right span{margin:0 .4em}
 
 /* light intro */
+/* Home page with nothing under the first screen: it fills the screen exactly and does not scroll. */
+html:has(main > .hero:only-child),html:has(main > .hero:only-child) body{height:100%;overflow:hidden;overscroll-behavior:none}
+html:has(main > .hero:only-child) .hero{height:100svh;min-height:0}
 .intro{padding:clamp(4rem,10vw,9rem) var(--size-gutter);background:var(--color-page);color:var(--color-ink)}
 .intro-text{max-width:46rem;margin:0 auto clamp(3rem,6vw,5rem);text-align:center;display:grid;gap:1.4rem;justify-items:center}
 .intro-eyebrow{color:var(--color-rose)}
@@ -156,6 +162,11 @@ html:not(.js) .row-panel{display:none}
   .hdr-link,.menu-signin{display:none}
   .site-header,.menu-bar{padding-inline:1rem}
   .pill{padding:.7em 1.1em}
+  /* With the home icon on the right, the logo gets a little smaller so it stays centred. */
+  .site-header:has(.hdr-home) .logo{width:min(var(--size-logo-phone),33vw)}
+  .site-header:has(.hdr-home) .hdr-right{gap:.3rem}
+  .site-header:has(.hdr-home) .pill{padding:.7em .9em}
+  .hdr-home{width:1.8rem;height:1.8rem;margin-left:0}
   .cat-num{left:-1.1rem}
   .cat-sub{margin-left:0;justify-content:center}
   .hero-foot{grid-template-columns:1fr 1fr}
@@ -182,6 +193,8 @@ html:not(.js) .row-panel{display:none}
 
 /* hero */
 .ch-hero{min-height:100svh;display:grid;place-items:center;overflow:clip;padding:6rem var(--size-gutter)}
+.ch-hero.is-simple{min-height:0;display:block;padding:clamp(7rem,14vw,11rem) var(--size-gutter) 0}
+.is-simple .inq-intro{margin-bottom:0}
 .hero2-inner{position:relative;z-index:2;display:grid;gap:1.4rem;justify-items:center;text-align:center}
 .story-title{font:400 var(--size-title)/.9 var(--font-heading);letter-spacing:var(--tracking-heading);text-transform:uppercase}
 .story-label{color:var(--color-rose)}
@@ -299,8 +312,8 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
 
 /* Touch targets: keep the look, grow the tappable area to at least 44px */
 @media (hover:none),(max-width:760px){
-  .logo,.pill,.menu-btn,.menu-close,.cat-sub,.sheet-close,.hero-foot .u,.menu-foot .u,.end-links a,.menu-signin,.menu-home,.grid-link,.sec-link,.hdr-link{position:relative}
-  .logo::before,.pill::before,.menu-btn::before,.menu-close::before,.cat-sub::before,.sheet-close::before,.hero-foot .u::before,.menu-foot .u::before,.end-links a::before,.menu-signin::before,.menu-home::before,.grid-link::before,.sec-link::before,.hdr-link::before{content:"";position:absolute;inset:-8px -8px;min-height:44px;top:50%;bottom:auto;height:max(100%,44px);transform:translateY(-50%)}
+  .logo,.pill,.menu-btn,.menu-close,.cat-sub,.sheet-close,.hero-foot .u,.menu-foot .u,.end-links a,.menu-signin,.menu-home,.grid-link,.sec-link,.hdr-link,.hdr-home{position:relative}
+  .logo::before,.pill::before,.menu-btn::before,.menu-close::before,.cat-sub::before,.sheet-close::before,.hero-foot .u::before,.menu-foot .u::before,.end-links a::before,.menu-signin::before,.menu-home::before,.grid-link::before,.sec-link::before,.hdr-link::before,.hdr-home::before{content:"";position:absolute;inset:-8px -8px;min-height:44px;top:50%;bottom:auto;height:max(100%,44px);transform:translateY(-50%)}
   .hero-foot .u,.menu-foot .u{display:inline-block}
 }
 @media (max-width:760px){
@@ -314,8 +327,13 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
 
 /* photo runs after the zoom grid */
 .ch-chapter,.ch-wide{padding-bottom:clamp(2rem,6vw,6rem)}
-.chapter-intro{display:grid;justify-items:center;gap:1.1rem;text-align:center;padding:clamp(4rem,9vw,8rem) var(--size-gutter) clamp(2.5rem,5vw,4.5rem)}
-.chapter-title{letter-spacing:.22em}
+.photos-only .ch-chapter{padding-top:clamp(3rem,7vw,6.5rem);padding-bottom:0}
+.photos-only .ch-wrap:has(.ch-end){padding-top:clamp(3rem,7vw,6.5rem)}
+.chapter-intro{display:grid;justify-items:center;gap:1.1rem;text-align:center;padding:clamp(5rem,11vw,10rem) var(--size-gutter) clamp(2.5rem,5vw,4.5rem)}
+.chapter-intro .chapter-title{font:400 var(--size-chapter)/1 var(--font-heading);letter-spacing:var(--tracking-heading);text-transform:uppercase;text-wrap:balance}
+.chapter-num{color:var(--color-rose)}
+.chapter-rule{width:3rem;height:1px;background:currentColor;opacity:.35;margin:.3rem 0}
+.bio .chapter-title,.how .chapter-title{letter-spacing:.22em}
 .chapter-text{max-width:40rem;font:300 1.05rem/1.75 var(--font-body);color:rgba(28,24,19,.82);text-wrap:balance}
 .run{display:grid;gap:clamp(3rem,7vw,6.5rem)}
 .ch-wide{padding-top:clamp(3rem,6vw,6rem)}
@@ -333,6 +351,24 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
   .row-triple .frame:nth-child(n+2){grid-column:auto}
   .row-small-centre .frame{width:78%;justify-self:center}
   .row-landscape-centre .frame,.row-wide .frame{width:100%}
+  .row-pair-landscape .frame:nth-child(2){width:86%;justify-self:end;margin-top:4vw}
+  .row-landscape-left .frame{width:90%;justify-self:start}
+  .row-landscape-right .frame{width:90%;justify-self:end}
+  .row-small-landscape .frame{width:78%;justify-self:center}
+  .row-landscape-trio .frame:nth-child(n+2){grid-column:auto}
+  .row-landscape-portrait .frame:nth-child(2){width:70%;justify-self:end;margin-top:4vw}
+  .row-portrait-landscape .frame:nth-child(1){width:70%;justify-self:start}
+  /* Phone arrangement chosen in settings (data-phone); overrides the layout's own rules above. */
+  .run .row[data-phone] .frame{width:100%;margin-top:0;justify-self:stretch;grid-column:1/-1}
+  .run .row[data-phone=side]{grid-template-columns:repeat(var(--n),1fr);align-items:start}
+  .run .row[data-phone=side] .frame{grid-column:auto}
+  .run .row[data-phone=lead]{grid-template-columns:repeat(var(--rest),1fr);align-items:start}
+  .run .row[data-phone=lead] .frame:nth-child(n+2){grid-column:auto}
+  .run .row[data-phone=stagger] .frame{width:80%}
+  .run .row[data-phone=stagger] .frame:nth-child(odd){justify-self:start}
+  .run .row[data-phone=stagger] .frame:nth-child(even){justify-self:end}
+  .run .row[data-phone=first] .frame:nth-child(n+2){display:none}
+  .run .row[data-phone=hide]{display:none}
   .row-wide{padding:0}
 }
 
@@ -375,6 +411,13 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
 .inq-status{grid-column:1/-1;margin:0;font:400 .85rem/1.4 var(--font-body);color:#9b2d42;min-height:1.2em}
 .pill-rose{grid-column:1/-1;justify-self:start;background:var(--color-rose);border-color:var(--color-rose);color:#fff;padding:1.1em 2.6em;cursor:pointer}
 .pill-rose:hover,.pill-rose:focus-visible{background:var(--color-rose-hover);border-color:var(--color-rose-hover)}
+.inq-hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+.inq-contact{max-width:60rem;margin:clamp(3.5rem,7vw,5.5rem) auto 0;padding-top:clamp(2rem,4vw,3rem);border-top:1px solid var(--color-rule);text-align:center}
+.inq-contact-title{margin:0 0 1.8rem;color:rgba(28,24,19,.6)}
+.inq-contact-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:1.8rem clamp(2rem,5vw,4.5rem)}
+.inq-contact-list li{display:grid;gap:.45rem;justify-items:center;max-width:100%}
+.inq-contact-list .label{color:var(--color-rose)}
+.inq-contact-list a{font:300 1.15rem/1.4 var(--font-body);overflow-wrap:anywhere}
 .inq-thanks{max-width:36rem;margin:0 auto;text-align:center;display:grid;gap:1rem;outline:none}
 .inq-thanks[hidden],.inq-form[hidden]{display:none}
 .inq-thanks-title{font:400 2.2rem/1.1 var(--font-heading);text-transform:uppercase}
@@ -384,3 +427,23 @@ html.js .ch-card,html.js .ch-chip{visibility:hidden;opacity:0}
 /* home: thin line under the active word that fills until the next photo */
 .cat-dwell{position:absolute;left:.04em;right:.04em;bottom:.02em;height:1px;background:rgba(244,239,228,.6);transform:scaleX(0);transform-origin:0 50%;opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.cat-dwell{display:none}}
+
+/* ---------- lightbox ---------- */
+[data-lb]{cursor:zoom-in}
+[data-lb]:focus-visible{outline:2px solid var(--color-rose);outline-offset:3px}
+dialog.lb{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--color-overlay);color:var(--color-light);overflow:hidden;touch-action:pan-y pinch-zoom}
+dialog.lb:not([open]){display:none}
+dialog.lb::backdrop{background:transparent}
+.lb-bar{position:absolute;left:0;right:0;top:0;z-index:2;display:flex;justify-content:flex-end;align-items:center;padding:1.4rem var(--size-gutter)}
+.lb-close{color:inherit}
+.lb-stage{position:absolute;inset:4.5rem 5.5rem;display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.lb-img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;cursor:default;user-select:none;-webkit-user-drag:none}
+.lb-arrow{position:absolute;top:50%;z-index:2;width:3.5rem;height:3.5rem;margin-top:-1.75rem;border:1px solid rgba(246,243,236,.35);border-radius:50%;color:inherit;font-size:1.1rem;transition:color var(--dur-hover),border-color var(--dur-hover)}
+.lb-arrow:hover,.lb-arrow:focus-visible{color:var(--color-rose-hover);border-color:var(--color-rose-hover)}
+.lb-prev{left:1.2rem}.lb-next{right:1.2rem}
+html.lb-open .ch-chip,html.lb-open .ch-card,html.lb-open .zg-relay{visibility:hidden}
+@media (max-width:760px){
+  .lb-stage{inset:4rem 0 5.5rem}
+  .lb-arrow{top:auto;bottom:1.2rem;margin-top:0;width:3rem;height:3rem}
+  .lb-prev{left:auto;right:4.8rem}.lb-next{right:var(--size-gutter)}
+}

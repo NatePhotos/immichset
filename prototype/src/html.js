@@ -46,12 +46,48 @@ export function footerLinks(c) {
   return c.footer.links.map((l) => (l.key === 'instagram' && c.contact && c.contact.instagram ? { ...l, href: c.contact.instagram } : l));
 }
 
+/** A footer link; links to other sites (Instagram) open in a new tab so visitors keep the site open. */
+export const linkTag = (l) => `<a class="u" href="${url(l.href)}"${/^https?:\/\//i.test(String(l.href)) ? ' target="_blank" rel="noopener"' : ''}>${esc(l.label)}</a>`;
+
 /** The three-column footer lines used at the end of pages. */
 export function footerHtml(c) {
   const f = c.footer;
   return `<div class="hero-foot end-foot label">
     <p>${esc(f.left)}</p>
     <p class="foot-mid">${esc(f.centre || '')}</p>
-    <p class="foot-right">${footerLinks(c).map((l) => `<a class="u" href="${url(l.href)}">${esc(l.label)}</a>`).join('<span aria-hidden="true"> · </span>')}</p>
+    <p class="foot-right">${footerLinks(c).map(linkTag).join('<span aria-hidden="true"> · </span>')}</p>
   </div>`;
+}
+
+/**
+ * Whether a section is on the page. Sections switched off in settings stay in site.json but are not shown, and the
+ * wide photo that follows the scroll grid goes when the grid does.
+ */
+export function shown(chapters, i) {
+  const ch = chapters[i];
+  if (!ch || ch.show === false) return false;
+  const prev = chapters[i - 1];
+  return !(ch.type === 'wide' && prev && prev.type === 'zgrid' && prev.show === false);
+}
+
+/**
+ * Whether a story page opens on a full-screen photo ('photo', the default) rather than floating photos ('props'), a
+ * full-screen title ('plain') or a normal page heading ('simple').
+ */
+export const photoHero = (ch) => !!ch && ch.type === 'hero' && !['props', 'plain', 'simple'].includes(ch.style);
+
+/** A tel: link for a phone number typed any usual way, or '' if it doesn't look like a phone number. */
+export function telHref(phone) {
+  const s = String(phone ?? '').trim();
+  const digits = s.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15 || s.length > 30 || !/^[+()\d][\d\s().+-]*$/.test(s)) return '';
+  return `tel:${s.startsWith('+') ? '+' : ''}${digits}`;
+}
+
+/** What to show for an Instagram link: "@handle" for an instagram.com address, otherwise "Instagram". Null if not a web address. */
+export function instagramInfo(u) {
+  const s = String(u ?? '').trim();
+  if (!/^https?:\/\//i.test(s)) return null;
+  const m = /^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]+)/i.exec(s);
+  return { text: m ? `@${m[1]}` : 'Instagram', href: s };
 }

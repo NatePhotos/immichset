@@ -46,6 +46,9 @@ export const DESCRIPTIONS = {
   'size.label': ['Label size', 'Size of the small tracked capitals.'],
   'size.body': ['Body size', 'Base text size.'],
   'size.title': ['Story title size', 'Size of the giant title on story pages without a photo hero.'],
+  'size.chapter': ['Chapter title size', 'Size of each chapter’s title on story pages.'],
+  'story.chapterNumbers': ['Chapter numbers', 'Show “Chapter 01” above each chapter title.'],
+  'story.chapterWord': ['Word before the number', 'Shown before each chapter number, e.g. “Chapter” or “Part”.'],
   'size.title-photo': ['Story title size (photo hero)', 'Size of the giant title over the hero photo.'],
   'size.gutter': ['Page gutter', 'Side padding of the page.'],
   'tracking.heading': ['Heading letter spacing', 'Extra space between letters in titles.'],
@@ -60,6 +63,8 @@ export const DESCRIPTIONS = {
   'home.pool': ['Slideshow photos per category', 'How many photos each category cycles through.'],
   'home.slideshow': ['Home slideshow', 'Cycle through each category’s photos.'],
   'home.autoplay': ['Autoplay when idle', 'Keep playing through the categories when nobody is hovering.'],
+  'menu.rowPreviews': ['Menu row previews', 'A + on each menu row that opens thumbnails and a gallery link. Off leaves the rows as plain links.'],
+  'header.homeIcon': ['Home icon', 'A small house icon at the top right of every page except the home page, linking back to it.'],
   'header.hide': ['Hide header on scroll', 'Slide the header away when scrolling down, back when scrolling up.'],
   'header.hide-duration': ['Header slide time (s)', 'How long the header takes to hide or show.'],
   'header.hide-after': ['Header always shown above (px)', 'The header never hides within this distance of the top.'],
@@ -151,6 +156,8 @@ function rangeFor(path, def) {
 const PRESETS = { 'cubic-bezier(.16,1,.3,1)': 'Out (default)', 'cubic-bezier(.22,1,.36,1)': 'Soft (default)', 'cubic-bezier(.55,0,1,.45)': 'In (default)', 'cubic-bezier(.4,0,.2,1)': 'Standard', 'cubic-bezier(.25,.1,.25,1)': 'CSS ease', 'cubic-bezier(0,0,.58,1)': 'Ease out', 'cubic-bezier(.42,0,1,1)': 'Ease in', 'cubic-bezier(.76,0,.24,1)': 'Ease in-out (strong)' };
 export const EASING_PRESETS = PRESETS;
 
+import { PHONE_STYLES } from './phone.js';
+
 /** The full schema, one entry per leaf of the defaults. */
 export function buildSchema(defaults) {
   const layoutNames = Object.keys((defaults.runs && defaults.runs.layouts) || {});
@@ -164,6 +171,7 @@ export function buildSchema(defaults) {
     if (isEasing(value)) return { ...base, kind: 'easing' };
     if (path.startsWith('font.')) return { ...base, kind: 'font' };
     if (path === 'runs.pattern' || path.startsWith('runs.pattern.')) return { ...base, kind: 'layout', options: layoutNames };
+    if (/^runs\.phone\.[^.]+$/.test(path)) return { ...base, kind: 'layout', options: Object.keys(PHONE_STYLES), labels: PHONE_STYLES };
     if (/^runs\.layouts\.[^.]+\.\d+\.kind$/.test(path)) return { ...base, kind: 'portraitlandscape', options: ['p', 'l'] };
     return { ...base, kind: 'css' };
   });

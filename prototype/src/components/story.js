@@ -1,8 +1,10 @@
-import { footerHtml, esc, url, pad2, pick, img } from '../html.js';
+import { footerHtml, esc, url, pad2, pick, img, shown, photoHero } from '../html.js';
 import { monotone } from '../interp.js';
 import { planRun, rowGeometry } from '../run.js';
+import { PHONE_STYLES } from '../phone.js';
 
-const fig = (p, o) => (p ? img(p, o) : '');
+// data-lg is the full-size file, for the zoom grid's last frames and the lightbox.
+const fig = (p, o) => (p ? img(p, o).replace('<img', `<img data-lg="${esc(p.src)}"`) : '');
 
 function hero(c, ch, page, first) {
   const title = `<div class="hero2-inner"><h1 class="story-title">${esc(ch.title || page.title)}</h1>${ch.label ? `<p class="label story-label">${esc(ch.label)}</p>` : ''}</div>`;
@@ -17,6 +19,9 @@ function hero(c, ch, page, first) {
       .join('');
     return `<div class="props" aria-hidden="true">${items}</div>${title}`;
   }
+  if (ch.style === 'plain') return title; // no photo: the title on the page colour
+  // Simple: a normal page heading, the same as the Inquire page, with the content right under it.
+  if (ch.style === 'simple') return `<div class="page-head"><h1 class="inq-title">${esc(ch.title || page.title)}</h1>${ch.label ? `<p class="inq-intro">${esc(ch.label)}</p>` : ''}</div>`;
   const [bg] = pick(c, ch.photo || ch.props);
   return `<div class="hero-photo" aria-hidden="true">${fig(bg, { lazy: false, priority: first })}</div><div class="hero-photo-shade" aria-hidden="true"></div>${title}`;
 }
@@ -24,28 +29,35 @@ function hero(c, ch, page, first) {
 const AR_L = ['1.5', '0.8', '1.5', '1.5'];
 const AR_R = ['1.5', '1.5', '0.8', '1.5'];
 
+/**
+ * Grid places (0-3 left, 4-7 middle, 8-11 right, top to bottom) that never come on screen on a computer: the top
+ * tile of each side column and the bottom tile of the middle one. Phones only glimpse them at the edges. They are
+ * filled automatically, can't be arranged in settings and are left out of the lightbox.
+ */
+export const ZG_OFFSTAGE = [0, 7, 8];
+
 function zgrid(c, ch, page, first) {
   const ph = pick(c, { ...ch.photos, count: 12 });
-  const tile = (p, ar) => {
+  const tile = (p, ar, k) => {
     if (!p) return '';
-    const im = fig(p, { lazy: !first, small: true }).replace('<img', `<img data-lg="${esc(p.src)}"`);
-    return `<li class="zg-tile" style="--ar:${ar}"><figure class="zg-in">${im}</figure></li>`;
+    const im = fig(p, { lazy: !first, small: true });
+    return `<li class="zg-tile"${ZG_OFFSTAGE.includes(k) ? ' data-offstage' : ''} style="--ar:${ar}"><figure class="zg-in">${im}</figure></li>`;
   };
   const over = `<div class="zg-over">
         ${ch.label ? `<p class="zg-label label">${esc(ch.label)}</p>` : ''}
         <div class="zg-text">${ch.text ? `<p class="story-italic">${String(ch.text).split(/\s+/).map((w) => `<span class="w">${esc(w)}</span>`).join(' ')}</p>` : ''}<span class="zg-line" aria-hidden="true"></span>${ch.cue ? `<p class="label cue" aria-hidden="true">${esc(ch.cue)}</p>` : ''}</div>
       </div>`;
-  const left = ph.slice(0, 4).map((p, i) => tile(p, AR_L[i])).join('');
+  const left = ph.slice(0, 4).map((p, i) => tile(p, AR_L[i], i)).join('');
   // The paragraph sits between the 2nd and 3rd middle tiles (the gap the tiles part to at the end).
-  const mid = `${tile(ph[4], '1.5')}${tile(ph[5], '1.5')}<li class="zg-gap">${over}</li>${tile(ph[6], '1.5')}${tile(ph[7], '1.5')}`;
-  const right = ph.slice(8, 12).map((p, i) => tile(p, AR_R[i])).join('');
+  const mid = `${tile(ph[4], '1.5', 4)}${tile(ph[5], '1.5', 5)}<li class="zg-gap">${over}</li>${tile(ph[6], '1.5', 6)}${tile(ph[7], '1.5', 7)}`;
+  const right = ph.slice(8, 12).map((p, i) => tile(p, AR_R[i], 8 + i)).join('');
   return `<div class="zg-stage"><h2 class="vh">${esc(ch.name)}</h2>
     <div class="zg-grid"><div class="zg-inner">
       <ul class="zg-col zg-l">${left}</ul><ul class="zg-col zg-m">${mid}</ul><ul class="zg-col zg-r">${right}</ul>
     </div></div></div>`;
 }
 
-function row(c, layout, items, first) {
+function row(c, layout, items, first, phone) {
   const g = rowGeometry(layout);
   const frames = g.frames
     .map((f, i) => {
@@ -57,15 +69,31 @@ function row(c, layout, items, first) {
       return `<figure class="frame" style="--l:${f.l.toFixed(3)};--t:${f.t.toFixed(3)};--fw:${f.w.toFixed(3)};--ar:${f.ar.toFixed(4)}"><div class="frame-in">${im}</div></figure>`;
     })
     .join('');
-  return `<div class="row row-${esc(layout)}" style="--ra:${g.aspect.toFixed(4)}">${frames}</div>`;
+  // Phone arrangement: the row's own choice, else the layout's setting (runs.phone); 'auto' adds nothing.
+  const ph = phone || (c.__tokens && c.__tokens.runs.phone && c.__tokens.runs.phone[layout]) || 'auto';
+  const n = items.filter(Boolean).length;
+  const attr = ph !== 'auto' && PHONE_STYLES[ph] ? ` data-phone="${esc(ph)}"` : '';
+  return `<div class="row row-${esc(layout)}"${attr} style="--ra:${g.aspect.toFixed(4)};--n:${n};--rest:${Math.max(1, n - 1)}">${frames}</div>`;
+}
+
+/** "Chapter 02": this chapter's place among the page's shown chapters (story.chapterNumbers turns it off). */
+function chapterNumber(c, page, index) {
+  const S = (c.__tokens && c.__tokens.story) || {};
+  if (S.chapterNumbers === false || !page) return '';
+  const n = page.chapters.slice(0, index + 1).filter((x, i) => x.type === 'chapter' && shown(page.chapters, i)).length;
+  return `<p class="label chapter-num" aria-hidden="true">${esc(S.chapterWord ?? 'Chapter')} ${pad2(n)}</p>`;
 }
 
 function chapter(c, ch, page, first, index) {
   const pool = pick(c, ch.photos);
   const all = (c.photos && ch.photos && c.photos[ch.photos.from]) || [];
   const rows = planRun(pool, { rows: ch.rows, offset: index, layouts: ch.layout, hand: ch.plan, all });
-  return `<div class="chapter-intro"><h2 class="label chapter-title">${esc(ch.name)}</h2>${ch.text ? `<p class="chapter-text">${esc(ch.text)}</p>` : ''}</div>
-  <div class="run">${rows.map((r) => row(c, r.layout, r.items, false)).join('')}</div>`;
+  // Photos only: no title or text on the page (the heading stays for screen readers).
+  const intro = page && page.photosOnly
+    ? `<h2 class="vh">${esc(ch.name)}</h2>`
+    : `<div class="chapter-intro">${chapterNumber(c, page, index)}<h2 class="chapter-title">${esc(ch.name)}</h2><span class="chapter-rule" aria-hidden="true"></span>${ch.text ? `<p class="chapter-text">${esc(ch.text)}</p>` : ''}</div>`;
+  return `${intro}
+  <div class="run">${rows.map((r) => row(c, r.layout, r.items, false, r.phone)).join('')}</div>`;
 }
 
 function wide(c, ch) {
@@ -128,16 +156,18 @@ function end(c, ch, page) {
 
 const BUILD = { hero, zgrid, wide, chapter, bio, how, zoom, pair, end };
 
+export { shown };
+
 export function render(c, t, { page }) {
   const cc = { ...c, __tokens: t };
   const body = page.chapters
     .map((ch, i) => {
       const build = BUILD[ch.type];
-      if (!build) return '';
-      return `<div class="ch-wrap"><section class="ch ch-${esc(ch.type)}${ch.type === 'hero' && ch.style !== 'props' ? ' is-photo' : ''}" id="ch-${esc(ch.id)}" data-tone="${ch.type === 'hero' && ch.style !== 'props' ? 'dark' : 'light'}" data-ch="${i}" data-nav="${ch.nav === false ? 0 : 1}" data-name="${esc(ch.name)}">${build(cc, ch, page, i === 0, i)}</section></div>`;
+      if (!build || !shown(page.chapters, i)) return '';
+      return `<div class="ch-wrap"><section class="ch ch-${esc(ch.type)}${photoHero(ch) ? ' is-photo' : ''}${ch.type === 'hero' && ch.style === 'simple' ? ' is-simple' : ''}" id="ch-${esc(ch.id)}" data-tone="${photoHero(ch) ? 'dark' : 'light'}" data-ch="${i}" data-nav="${ch.nav === false ? 0 : 1}" data-name="${esc(ch.name)}">${build(cc, ch, page, i === 0, i)}</section></div>`;
     })
     .join('');
-  return `<main class="story" data-page="${esc(page.key)}">${body}</main>`;
+  return `<main class="story${page.photosOnly ? ' photos-only' : ''}" data-page="${esc(page.key)}">${body}</main>`;
 }
 
 export function mount(root, ctx) {
@@ -155,7 +185,7 @@ export function mount(root, ctx) {
     const q = (sel) => [...story.querySelectorAll(sel)];
 
     // ---- hero ----
-    q('.ch-hero').forEach((sec) => {
+    q('.ch-hero:not(.is-simple)').forEach((sec) => {
       const inner = sec.querySelector('.hero2-inner');
       gsap.from(sec.querySelector('.story-title'), { opacity: S.heroFaint, duration: S.heroFade, ease: 'out', clearProps: 'opacity' });
       if (sec.classList.contains('is-photo')) return; // the photo hero simply scrolls away
@@ -373,6 +403,11 @@ export function mount(root, ctx) {
       sec.querySelectorAll('.pair-img img').forEach((im) => {
         gsap.fromTo(im, { y: vh(-amp) }, { y: vh(amp), ease: 'none', scrollTrigger: { trigger: im.parentNode, start: 'top bottom', end: 'bottom top', scrub: 0.6, invalidateOnRefresh: true } });
       });
+    });
+
+    // ---- chapter headings rise in as they come into view ----
+    q('.chapter-intro').forEach((el) => {
+      gsap.from(el.children, { y: t.motion.enterY, opacity: 0, duration: t.dur.enter, ease: 'out', stagger: 0.08, clearProps: 'transform,opacity', scrollTrigger: { trigger: el, start: 'top 82%', once: true } });
     });
 
     return () => cleanups.forEach((f) => f());

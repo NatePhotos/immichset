@@ -24,3 +24,4 @@ prototype/.env*
 prototype/dist/
 prototype/node_modules/
 prototype/content/photos.config.json
+prototype/dist-preview/

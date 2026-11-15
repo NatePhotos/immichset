@@ -24,6 +24,7 @@ export const defaults = {
     h2: 'clamp(1.7rem, 3.6vw, 2.9rem)',
     label: '0.72rem',
     body: '1rem',
+    chapter: 'clamp(2.4rem, 5.6vw, 4.8rem)',
     title: 'clamp(3.6rem, 16vw, 14rem)',
     'title-photo': 'clamp(3.4rem, 13vw, 13rem)',
     gutter: 'clamp(1.1rem, 2.6vw, 2.4rem)',
@@ -35,7 +36,9 @@ export const defaults = {
   cascade: [0, 3.2, -1.6, 4],
   // home slideshow: seconds before the next photo, and photos per category
   home: { dwell: 4.5, pool: 5, slideshow: true, autoplay: true },
-  header: { hide: true, 'hide-duration': 0.45, 'hide-after': 100 },
+  // Menu rows are plain links; on adds a + on each row that opens thumbnails and a gallery link.
+  menu: { rowPreviews: false },
+  header: { hide: true, homeIcon: true, 'hide-duration': 0.45, 'hide-after': 100 },
   lenis: { lerp: 0.1, jump: 1.4 },
   ease: {
     out: 'cubic-bezier(.16,1,.3,1)',
@@ -68,9 +71,13 @@ export const defaults = {
     heroFade: 1.2,
     heroFaint: 0.12,
     tileHover: 1.03,
+    chapterNumbers: true, // "Chapter 01" above each chapter title
+    chapterWord: 'Chapter',
   },
   // Zoom grid, measured tile by tile on the reference (1440x900) and normalised: x and s in vw, tops in vh.
   // Each keyframe row is one progress value p; every tile has its own vertical path.
+  // Click a story photo to see it large. Grid photos aren't clickable but are part of the sequence.
+  lightbox: { on: true, swipe: 50, fade: 0.35 },
   zgrid: {
     tile: 31.9, // layout tile width (vw); the final size
     pin: 400, // svh of scroll
@@ -104,7 +111,18 @@ export const defaults = {
       triple: [{ kind: 'p', w: 450, h: 563, x: 24, dy: 0 }, { kind: 'p', w: 450, h: 563, x: 495, dy: -88 }, { kind: 'p', w: 450, h: 563, x: 965, dy: 0 }],
       'small-centre': [{ kind: 'p', w: 576, h: 821, x: 432, dy: 0 }],
       'pair-mixed': [{ kind: 'p', w: 568, h: 710, x: 24, dy: 0 }, { kind: 'p', w: 685, h: 857, x: 731, dy: -110 }],
+      // landscape layouts
+      'pair-landscape': [{ kind: 'l', w: 685, h: 457, x: 24, dy: 0 }, { kind: 'l', w: 685, h: 457, x: 731, dy: 120 }],
+      'landscape-left': [{ kind: 'l', w: 945, h: 630, x: 24, dy: 0 }],
+      'landscape-right': [{ kind: 'l', w: 945, h: 630, x: 471, dy: 0 }],
+      'small-landscape': [{ kind: 'l', w: 640, h: 427, x: 400, dy: 0 }],
+      'landscape-trio': [{ kind: 'l', w: 450, h: 300, x: 24, dy: 0 }, { kind: 'l', w: 450, h: 300, x: 495, dy: 70 }, { kind: 'l', w: 450, h: 300, x: 965, dy: 0 }],
+      // one of each
+      'landscape-portrait': [{ kind: 'l', w: 860, h: 573, x: 24, dy: 90 }, { kind: 'p', w: 480, h: 600, x: 936, dy: 0 }],
+      'portrait-landscape': [{ kind: 'p', w: 480, h: 600, x: 24, dy: 0 }, { kind: 'l', w: 860, h: 573, x: 556, dy: 90 }],
     },
+    // Phone arrangement per layout (see src/phone.js); 'auto' keeps the layout's own phone version.
+    phone: { 'pair-tall': 'auto', wide: 'auto', 'landscape-centre': 'auto', 'two-portrait': 'auto', triple: 'auto', 'small-centre': 'auto', 'pair-mixed': 'auto', 'pair-landscape': 'auto', 'landscape-left': 'auto', 'landscape-right': 'auto', 'small-landscape': 'auto', 'landscape-trio': 'auto', 'landscape-portrait': 'auto', 'portrait-landscape': 'auto' },
   },
   // Hero props: left/top in % of the hero, width in vw, depth 0.2-1.
   props: [

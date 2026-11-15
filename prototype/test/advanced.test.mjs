@@ -243,7 +243,7 @@ test('menu rows can override their label, link and thumbnail source', () => {
   c.categories[1].menuHref = '/events/#grid';
   c.categories[1].menuFrom = 'travel';
   c.menu.footerLeft = 'Menu footer';
-  const html = renderMenu(c, tokens);
+  const html = renderMenu(c, mergeTheme(defaults, { overrides: { 'menu.rowPreviews': true } })); // thumbnails only show with previews on
   assert.ok(html.includes('Our &lt;events&gt;') && html.includes('href="/events/#grid"') && html.includes('Menu footer'));
   const row = html.slice(html.indexOf('panel-events'), html.indexOf('panel-travel'));
   assert.match(row, /\/p\/1-sm\.jpg/);

@@ -1,4 +1,5 @@
 import { tokens } from './tokens.js';
+import { PHONE_STYLES } from './phone.js';
 
 export const isPortrait = (p) => Number(p.h) > Number(p.w);
 
@@ -48,7 +49,8 @@ export function planHand(pool, hand, all, cfg = tokens.runs) {
     const nums = (r && Array.isArray(r.photos) ? r.photos : []);
     const items = cfg.layouts[layout].map((_, k) => (Number.isInteger(nums[k]) && all[nums[k]]) || null);
     items.forEach((p) => p && used.add(p));
-    return { layout, items };
+    const phone = r && PHONE_STYLES[r.phone] && r.phone !== 'auto' ? r.phone : undefined;
+    return phone ? { layout, items, phone } : { layout, items };
   });
   const rest = pool.filter((p) => !used.has(p));
   const P = rest.filter(isPortrait);

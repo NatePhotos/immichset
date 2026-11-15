@@ -138,7 +138,9 @@ test('about and inquire render, and escape content', () => {
   }
   const html = renderPage('about', site.photos ? site : { ...site, photos: {} }, tokens);
   assert.match(html, /class="bio"/);
-  assert.match(html, /class="how-list"/);
+  const how = site.pages.find((p) => p.key === 'about').chapters.find((ch) => ch.type === 'how');
+  if (how && how.show !== false) assert.match(html, /class="how-list"/); // the section can be switched off
+  else assert.doesNotMatch(html, /class="how-list"/);
   assert.match(html, /Inquire →/);
 });
 

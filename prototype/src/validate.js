@@ -1,8 +1,9 @@
 // Validation shared by the settings page's save endpoint, scripts/check-content.mjs and the tests.
 // Each validator returns an object { 'field.path': 'message' }; an empty object means valid.
-import { url } from './html.js';
+import { url, telHref } from './html.js';
 import { defaults, INTENSITY } from './tokens.js';
 import { buildSchema, validateOverrides } from './theme-schema.js';
+import { PHONE_STYLES } from './phone.js';
 
 export const SCHEMA = buildSchema(defaults);
 export const RESERVED_KEYS = ['src', 'public', 'content', 'scripts', 'settings', 'test', 'dist', 'node_modules', 'about', 'inquire', 'fonts', 'photos', 'assets', 'home', 'index'];
@@ -58,10 +59,21 @@ export function validateSite(site, config) {
   ((s.menu && s.menu.secondary) || []).forEach((l, i) => link(e, `menu.secondary.${i}`, l));
   if (!s.contact || !EMAIL.test(s.contact.email || '')) e['contact.email'] = 'Enter an email address';
   if (!s.contact || url(s.contact.instagram) === '#' ) e['contact.instagram'] = 'Enter a full web address';
+  const phone = s.contact && s.contact.phone;
+  if (phone !== undefined && phone !== '' && !telHref(phone)) e['contact.phone'] = 'Enter a phone number like (555) 123-4567';
+  const ic = s.inquire && s.inquire.contact;
+  if (ic !== undefined) {
+    if (!ic || typeof ic !== 'object' || Array.isArray(ic)) e['inquire.contact'] = 'Invalid';
+    else {
+      if (ic.show !== undefined && typeof ic.show !== 'boolean') e['inquire.contact.show'] = 'On or off';
+      short(e, 'inquire.contact.heading', ic.heading, 80, 'Heading');
+    }
+  }
   if (!s.inquire || !isStr(s.inquire.title)) e['inquire.title'] = 'Required';
   if (!s.inquire || !isStr(s.inquire.intro)) e['inquire.intro'] = 'Required';
   if (!s.inquire || !isStr(s.inquire.submit)) e['inquire.submit'] = 'Required';
   if (!s.inquire || !isStr(s.inquire.thanks)) e['inquire.thanks'] = 'Required';
+  short(e, 'inquire.thanksSent', s.inquire && s.inquire.thanksSent, 600, 'Thank-you message');
 
   const keys = new Set();
   (s.categories || []).forEach((c, i) => {
@@ -134,15 +146,19 @@ export function validateSite(site, config) {
     if (!/^[a-z0-9-]+:\d{1,3}$/.test(seo.ogImage) || (cats && !cats[seo.ogImage.split(':')[0]])) e['seo.ogImage'] = 'Pick a photo';
   }
   short(e, 'home.description', s.home && s.home.description, 300, 'Description');
+  if (s.home && s.home.intro && s.home.intro.show !== undefined && typeof s.home.intro.show !== 'boolean') e['home.intro.show'] = 'On or off';
   short(e, 'inquire.description', s.inquire && s.inquire.description, 300, 'Description');
   (s.pages || []).forEach((pg, pi) => {
     short(e, `pages.${pi}.description`, pg.description, 300, 'Description');
+    if (pg.photosOnly !== undefined && typeof pg.photosOnly !== 'boolean') e[`pages.${pi}.photosOnly`] = 'On or off';
     (pg.chapters || []).forEach((ch, ci) => {
       const c = `pages.${pi}.chapters.${ci}`;
       if (ch.layout !== undefined && !(Array.isArray(ch.layout) && ch.layout.length <= 12 && ch.layout.every((n) => LAYOUTS.includes(n)))) e[`${c}.layout`] = `Use layout names: ${LAYOUTS.join(', ')}`;
+      if (ch.show !== undefined && typeof ch.show !== 'boolean') e[`${c}.show`] = 'On or off';
+      if (ch.type === 'hero' && ch.style !== undefined && !['photo', 'props', 'plain', 'simple'].includes(ch.style)) e[`${c}.style`] = 'photo, props, plain or simple';
       if (ch.plan !== undefined) {
         const names = Object.keys(defaults.runs.layouts);
-        if (!(Array.isArray(ch.plan) && ch.plan.length <= 30 && ch.plan.every((r) => r && names.includes(r.layout) && Array.isArray(r.photos) && r.photos.length <= 3 && r.photos.every((n) => n === null || (Number.isInteger(n) && n >= 0 && n < 200))))) e[`${c}.plan`] = 'Each row needs a layout and photo numbers';
+        if (!(Array.isArray(ch.plan) && ch.plan.length <= 30 && ch.plan.every((r) => r && names.includes(r.layout) && (r.phone === undefined || Object.keys(PHONE_STYLES).includes(r.phone)) && Array.isArray(r.photos) && r.photos.length <= 3 && r.photos.every((n) => n === null || (Number.isInteger(n) && n >= 0 && n < 200))))) e[`${c}.plan`] = 'Each row needs a layout and photo numbers';
       }
       if (ch.photos && typeof ch.photos === 'object') {
         if (ch.photos.start !== undefined && !(Number.isInteger(ch.photos.start) && ch.photos.start >= 0 && ch.photos.start < 200)) e[`${c}.photos.start`] = 'A whole number from 0 to 199';

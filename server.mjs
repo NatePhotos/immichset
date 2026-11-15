@@ -12,10 +12,10 @@ import { runSetup } from './setup/server.mjs';
 import { probeCaps, checkImmich, checkResend, checkCloudflare, checkPublic } from './setup/checks.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHmac, createHash, timingSafeEqual, scryptSync } from 'node:crypto';
-import { readFile, writeFile, open as openFile } from 'node:fs/promises';
+import { readFile, writeFile, open as openFile, stat as statAsync } from 'node:fs/promises';
 import { readdirSync, renameSync, unlinkSync, statSync, statfsSync, copyFileSync, createReadStream } from 'node:fs';
 import { existsSync, mkdirSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, extname, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createSite } from './site/routes.mjs';
 import { DEFAULT_DESIGN, RANGES, ENUMS, FONTS, THEMES, COVER_LAYOUTS, COLOR_PRESETS, TYPE_PRESETS, normaliseDesign, effectiveDesign, isDefaultDesign, designCss, fontLink, fontHref, designWarnings, serializeDesignFile, parseDesignFile } from './design/design.mjs';
@@ -24,6 +24,7 @@ import { createZipWriter } from './zip/writer.mjs';
 import { DownloadQueue } from './zip/queue.mjs';
 import { createDropbox, safeName } from './dropbox/dropbox.mjs';
 import { createWatchdog } from './health/watchdog.mjs';
+import { cleanInquiry, renderInquiry } from './mail/inquiry.mjs';
 import { render, cleanDesign, IMAGE_FILE, scanVars, unsubToken, readUnsubToken, maskEmail, selectRecipients, planHash, classify, verifySvix, isReservedAddress } from './mail/blast.mjs';
 
 /* The data folder is needed before anything else: the database lives in it, and so does the settings file
@@ -589,7 +590,7 @@ function prettyDate(v) {
 /* Galleries live at the root, so a slug may not be a path the app already answers. */
 const RESERVED = new Set(['g', 's', 'share', 'api', 'admin', 'healthz', 'brand', 'static', 'assets',
                           'favicon.ico', 'robots.txt', 'sitemap.xml', 'index.html', 'admin.html',
-                          'well-known', 'login', 'logout', 'unsubscribe', 'u', 'mail', 'setup']);
+                          'well-known', 'login', 'logout', 'unsubscribe', 'u', 'mail', 'setup', 'preview']);
 const slugShape = s => /^[a-z0-9][a-z0-9-]{1,60}$/i.test(String(s));
 const slugFree  = s => !RESERVED.has(String(s).toLowerCase());
 
@@ -1201,6 +1202,62 @@ async function serveStatic(res, file) {
   }
 }
 
+/* A preview of the public website: a built copy in web/preview, served at /preview/ so it can be shared by
+   link. Folders serve their index.html; nothing outside web/preview and no dot-files can be reached; search
+   engines are told to stay away. */
+const PREVIEW_MIME = { ...MIME, '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+                       '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
+                       '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml' };
+async function servePreview(req, res, path) {
+  const robots = { 'x-robots-tag': 'noindex, nofollow' };
+  const notFound = () => { res.writeHead(404, { 'content-type': 'text/plain', ...robots }); res.end('not found'); };
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }); return res.end(); }
+  if (path === '/preview') { res.writeHead(301, { location: '/preview/', ...robots }); return res.end(); }
+  const root = join(CFG.webDir, 'preview');
+  let rel;
+  try { rel = decodeURIComponent(path.slice('/preview/'.length)); } catch { return notFound(); }
+  if (rel.includes('\0') || rel.includes('\\') || rel.split('/').some(s => s === '..' || s.startsWith('.'))) return notFound();
+  if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+  const file = join(root, rel);
+  if (!file.startsWith(root + sep)) return notFound();
+  let st = null;
+  try { st = await statAsync(file); } catch {}
+  if (st && st.isDirectory()) { res.writeHead(301, { location: path + '/', ...robots }); return res.end(); }
+  if (!st || !st.isFile()) return notFound();
+  const ext = extname(file).toLowerCase();
+  res.writeHead(200, {
+    'content-type': PREVIEW_MIME[ext] || 'application/octet-stream', 'content-length': st.size, 'x-content-type-options': 'nosniff', ...robots,
+    /* built files carry a content hash in their name; pages and photos may change on the next upload */
+    'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+  });
+  if (req.method === 'HEAD') return res.end();
+  createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}
+
+/* The website's inquiry form: checked, rate limited per address, then emailed to the owner through Resend with
+   the visitor as the reply-to. Nothing is stored. A filled-in honeypot gets a quiet "ok" and no email. */
+async function inquiryRoute(req, res) {
+  if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+  if (!originOk(req)) return json(res, 403, { error: 'forbidden' });
+  if (tooManyAttempts(`inq:${clientIp(req)}`, 6)) return json(res, 429, { error: 'Too many messages from here. Please try again later, or email directly.' });
+  if (!mailReady() || !CFG.adminEmail) return json(res, 503, { error: 'The form is not available right now. Please email directly.' });
+  let body;
+  try { body = await readJson(req, 32 * 1024); } catch { return json(res, 400, { error: 'Could not read the form. Please try again.' }); }
+  const r = cleanInquiry(body);
+  if (!r.ok) return json(res, 400, { error: r.error, field: r.field });
+  if (r.spam) return json(res, 200, { ok: true });
+  const m = renderInquiry(r);
+  /* the same message sent twice (a double click, a retry) is delivered once */
+  const idemKey = 'inquiry-' + createHash('sha256').update(`${r.values.email}\n${r.values.message}`).digest('hex').slice(0, 40);
+  const sent = await resendSend({ to: CFG.adminEmail, subject: m.subject, html: m.html, text: m.text, replyTo: m.replyTo, idemKey });
+  if (!sent.ok) {
+    console.error('inquiry not sent:', sent.status, sent.body);
+    return json(res, 502, { error: 'Your message could not be sent. Please try again, or email directly.' });
+  }
+  console.log('inquiry sent', sent.id || '');
+  return json(res, 200, { ok: true });
+}
+
 /* The gallery page with its design applied. A design that is all defaults changes nothing, so existing
    galleries are served exactly as before. The CSS comes from validated numbers, colours and choices plus the
    sanitised custom CSS, and the font link from a fixed catalogue; nothing here is raw user text. */
@@ -1276,6 +1333,10 @@ const server = createServer(async (req, res) => {
     if (path.startsWith('/mail/img/') && (req.method === 'GET' || req.method === 'HEAD')) return mailImageRoute(req, res, path.slice('/mail/img/'.length));
     if (path.startsWith('/unsubscribe/')) return unsubscribeRoute(req, res, path.slice('/unsubscribe/'.length));
     if (path === '/api/mail/webhook' && req.method === 'POST') return mailWebhook(req, res);
+
+    /* ---- the website's inquiry form, and a preview build of the website shared by link ---- */
+    if (path === '/api/inquiry') return inquiryRoute(req, res);
+    if (path === '/preview' || path.startsWith('/preview/')) return servePreview(req, res, path);
 
     /* ---- admin (token in header) ---- */
     if (path === '/api/admin/login' && req.method === 'POST') {
@@ -3380,13 +3441,13 @@ function recipientView(r) {
 }
 
 /* one call to the mail service; never throws */
-async function resendSend({ to, subject, html, text, headers, idemKey }) {
+async function resendSend({ to, subject, html, text, headers, idemKey, replyTo }) {
   try {
     const r = await fetch(`${CFG.resendBase}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${CFG.resendKey}`, 'content-type': 'application/json', ...(idemKey ? { 'idempotency-key': idemKey } : {}) },
       body: JSON.stringify({ from: CFG.mailFrom, to: [to], subject, html, text, ...(headers ? { headers } : {}),
-                             ...(CFG.mailReplyTo ? { reply_to: CFG.mailReplyTo } : {}) }),
+                             ...((replyTo || CFG.mailReplyTo) ? { reply_to: replyTo || CFG.mailReplyTo } : {}) }),
       signal: AbortSignal.timeout(20_000),
     });
     const raw = await r.text();
