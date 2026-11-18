@@ -244,15 +244,19 @@ function logoBox(){
   var box = X.el('<div><div class="dzh3">Logo</div>'
     + (logo ? '<img class="wthumb" style="object-fit:contain;background:' + esc(B.sw.theme.band) + '" alt="" src="/api/admin/site/img/' + esc(logo) + '?v=' + logoV + '">'
             : '<p class="hint">No logo: the site name is shown instead.</p>')
-    + '<input type="file" id="wbLogo" accept=".png,.svg,image/png,image/svg+xml"> '
+    + '<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="wbCut"' + (K.cutOutPref() ? " checked" : "") + '> Make the background transparent automatically</label>'
+    + '<input type="file" id="wbLogo" accept=".png,.svg,image/png,image/svg+xml,image/jpeg,image/webp"> '
     + (logo ? '<button class="btn sm ghost" type="button" id="wbLogoX">Remove logo</button>' : '')
-    + '<div class="hint">A PNG, or a plain SVG, under 2 MB. Undo does not bring back an earlier logo.</div></div>');
+    + '<div class="hint">A PNG, JPEG, WebP or a plain SVG, under 2 MB. Undo does not bring back an earlier logo.</div></div>');
   box.querySelector("#wbLogo").onchange = function(){
     var f = this.files[0]; if (!f) return;
-    fetch("/api/admin/site/logo?name=" + encodeURIComponent(f.name), { method: "POST", credentials: "same-origin", body: f })
-      .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || "Logo upload failed"); return j; }); })
+    K.cutOut(f, box.querySelector("#wbCut").checked).then(function(c){
+      if (c.note) toast(c.note);
+      return fetch("/api/admin/site/logo?name=" + encodeURIComponent(f.name), { method: "POST", credentials: "same-origin", body: c.file });
+    }).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || "Logo upload failed"); return j; }); })
       .then(logoDone, function(e){ toast(e.message); });
   };
+  box.querySelector("#wbCut").onchange = function(){ K.cutOutPref(this.checked); };
   var x = box.querySelector("#wbLogoX");
   if (x) x.onclick = function(){
     api("/site/logo", { method: "DELETE" }).then(function(r){ if (!r.ok) return toast((r.body && r.body.error) || "Couldn’t remove the logo"); logoDone(r.body); },

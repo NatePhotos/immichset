@@ -17,70 +17,70 @@
   },
   "categories": [
     {
-      "key": "portraits",
-      "label": "Portraits",
-      "href": "/portraits/",
-      "tagline": "People & light",
-      "sub": {
-        "label": "All galleries",
-        "href": "/portraits/",
-        "note": "4 stories"
-      },
-      "photo": 0
-    },
-    {
       "key": "events",
       "label": "Events",
       "href": "/events/",
       "tagline": "Days worth keeping",
-      "photo": 0
+      "photo": 26,
+      "pool": [
+        33,
+        5,
+        0
+      ]
+    },
+    {
+      "key": "portraits",
+      "label": "Portraits",
+      "href": "/portraits/",
+      "tagline": "People & Presence",
+      "photo": 8,
+      "pool": [
+        4,
+        14,
+        49
+      ]
     },
     {
       "key": "travel",
       "label": "Travel",
       "href": "/travel/",
-      "tagline": "Places & weather",
-      "photo": 0
-    },
-    {
-      "key": "infants",
-      "label": "Infants",
-      "href": "/infants/",
-      "tagline": "The very small",
-      "photo": 0
+      "tagline": "Along the way",
+      "photo": 5,
+      "pool": [
+        20,
+        12,
+        17
+      ]
     }
   ],
   "home": {
-    "defaultCategory": "portraits",
+    "defaultCategory": "events",
     "intro": {
       "eyebrow": "About the work",
       "text": "Quiet, honest photographs of people and places, made slowly and with care. Placeholder words: edit them in content/site.json.",
       "photos": [
         {
-          "category": "portraits",
-          "index": 3
-        },
-        {
           "category": "travel",
-          "index": 2
+          "index": 0
         },
         {
           "category": "events",
-          "index": 4
+          "index": 3
         }
       ],
       "link": {
         "label": "More about me",
         "href": "/about/"
-      }
+      },
+      "show": false
     }
   },
   "menu": {
     "closeLabel": "Close",
     "homeLabel": "Home",
     "signIn": {
-      "label": "Client login",
-      "href": "/inquire/"
+      "label": "",
+      "href": ""
     },
     "gridLabel": "View grid",
     "secondary": [
@@ -92,15 +92,16 @@
         "label": "About",
         "href": "/about/"
       }
-    ]
+    ],
+    "footerLeft": "© 2026 NatePhotos"
   },
   "footer": {
     "left": "New York · Available for travel",
-    "centre": "Portraits · Events · Travel",
+    "centre": "",
     "links": [
       {
         "label": "Instagram",
-        "href": "https://www.instagram.com/",
+        "href": "https://www.instagram.com/natephotos.ny",
         "key": "instagram"
       },
       {
@@ -111,96 +112,9 @@
   },
   "pages": [
     {
-      "key": "portraits",
-      "title": "Portraits",
-      "next": "events",
-      "chapters": [
-        {
-          "id": "intro",
-          "type": "hero",
-          "name": "Intro",
-          "title": "Portraits",
-          "label": "People & light",
-          "style": "photo",
-          "photo": "portraits:2"
-        },
-        {
-          "id": "grid",
-          "type": "zgrid",
-          "name": "Overview",
-          "caption": "Unposed by design",
-          "photos": {
-            "from": "portraits",
-            "start": 2,
-            "count": 11
-          },
-          "text": "Placeholder words. I photograph people the way they are once they forget the camera is there. A little patience, a lot of window light.",
-          "cue": "Scroll",
-          "label": "People & light",
-          "nav": false
-        },
-        {
-          "id": "wide",
-          "type": "wide",
-          "name": "Opening",
-          "nav": false,
-          "photo": "portraits:5"
-        },
-        {
-          "id": "light",
-          "type": "chapter",
-          "name": "The Light",
-          "text": "Window light, open shade, and the minutes before anyone remembers the camera. Placeholder words.",
-          "photos": {
-            "from": "portraits",
-            "start": 0,
-            "count": 10
-          }
-        },
-        {
-          "id": "session",
-          "type": "chapter",
-          "name": "The Session",
-          "text": "A session is mostly waiting, talking and walking. The photographs come in the quiet between. Placeholder words.",
-          "photos": {
-            "from": "portraits",
-            "start": 3,
-            "count": 10
-          }
-        },
-        {
-          "id": "between",
-          "type": "chapter",
-          "name": "Between Frames",
-          "text": "The moments in between are usually the ones people keep. Placeholder words.",
-          "photos": {
-            "from": "portraits",
-            "start": 6,
-            "count": 10
-          }
-        },
-        {
-          "id": "closer",
-          "type": "chapter",
-          "name": "Closer",
-          "text": "A few last frames, nearer and slower, to finish on. Placeholder words.",
-          "photos": {
-            "from": "portraits",
-            "start": 9,
-            "count": 10
-          }
-        },
-        {
-          "id": "next",
-          "type": "end",
-          "name": "Next"
-        }
-      ]
-    },
-    {
       "key": "events",
       "title": "Events",
-      "next": "travel",
+      "next": "portraits",
       "chapters": [
         {
           "id": "intro",
@@ -209,7 +123,7 @@
           "title": "Events",
           "label": "Days worth keeping",
           "style": "photo",
-          "photo": "events:3"
+          "photo": "events:26"
         },
         {
           "id": "grid",
@@ -218,53 +132,140 @@
           "caption": "Be there, quietly",
           "photos": {
             "from": "events",
-            "start": 3,
-            "count": 11
+            "start": 2,
+            "count": 11,
+            "list": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              17,
+              12,
+              23
+            ]
           },
-          "text": "Placeholder words. The best moments of a day are the ones nobody planned. I stay out of the way and keep watching.",
+          "text": "Timeless photographs of the days you’ll want to remember.",
           "cue": "Scroll",
           "label": "Days worth keeping",
-          "nav": false
+          "nav": false,
+          "show": false
         },
         {
           "id": "wide",
           "type": "wide",
           "name": "Opening",
           "nav": false,
-          "photo": "events:5"
+          "photo": "events:1"
         },
         {
           "id": "day",
           "type": "chapter",
-          "name": "The Day",
-          "text": "Be there, stay quiet, and keep watching. Placeholder words.",
+          "name": "The Moments",
+          "text": "You enjoy the day, we capture the moments.",
           "photos": {
             "from": "events",
             "start": 0,
             "count": 10
-          }
+          },
+          "rows": 6,
+          "plan": [
+            {
+              "layout": "pair-mixed",
+              "photos": [
+                0,
+                14
+              ],
+              "phone": "side"
+            },
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                27
+              ]
+            },
+            {
+              "layout": "landscape-portrait",
+              "photos": [
+                16,
+                15
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "wide",
+              "photos": [
+                25
+              ],
+              "phone": "first"
+            },
+            {
+              "layout": "portrait-landscape",
+              "photos": [
+                22,
+                19
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "landscape-trio",
+              "photos": [
+                18,
+                28,
+                20
+              ]
+            },
+            {
+              "layout": "wide",
+              "photos": [
+                1
+              ]
+            },
+            {
+              "layout": "pair-landscape",
+              "photos": [
+                7,
+                17
+              ]
+            }
+          ]
         },
         {
           "id": "room",
           "type": "chapter",
-          "name": "The Room",
-          "text": "Rooms change as they fill; the pictures follow. Placeholder words.",
+          "name": "The Finishing Touches",
+          "text": "Every table, every touch, every choice.",
           "photos": {
             "from": "events",
-            "start": 3,
+            "start": 2,
             "count": 10
-          }
-        },
-        {
-          "id": "details",
-          "type": "chapter",
-          "name": "The Details",
-          "text": "Small things people forget they noticed. Placeholder words.",
-          "photos": {
-            "from": "events",
-            "start": 6,
-            "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                11
+              ]
+            },
+            {
+              "layout": "landscape-portrait",
+              "photos": [
+                10,
+                13
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "wide",
+              "photos": [
+                24
+              ]
+            }
+          ]
         },
         {
           "id": "next",
@@ -276,16 +277,16 @@
     {
       "key": "travel",
       "title": "Travel",
-      "next": "infants",
+      "next": "events",
       "chapters": [
         {
           "id": "intro",
           "type": "hero",
           "name": "Intro",
           "title": "Travel",
-          "label": "Places & weather",
+          "label": "Along the way",
           "style": "photo",
-          "photo": "travel:1"
+          "photo": "travel:20"
         },
         {
           "id": "grid",
@@ -294,53 +295,142 @@
           "caption": "Slow down, look up",
           "photos": {
             "from": "travel",
-            "start": 1,
+            "start": 0,
             "count": 11
           },
           "text": "Placeholder words. Light changes everything: the same street at seven and at noon. Come for the place, stay for the weather.",
           "cue": "Scroll",
           "label": "Places & weather",
-          "nav": false
+          "nav": false,
+          "show": false
         },
         {
           "id": "wide",
           "type": "wide",
           "name": "Opening",
           "nav": false,
-          "photo": "travel:5"
+          "photo": "travel:3"
         },
         {
           "id": "place",
           "type": "chapter",
-          "name": "The Place",
-          "text": "Come for the place, stay for the weather. Placeholder words.",
+          "name": "Creatures",
+          "text": "The beings that roam this land.",
           "photos": {
             "from": "travel",
             "start": 0,
             "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "pair-landscape",
+              "photos": [
+                7,
+                4
+              ]
+            },
+            {
+              "layout": "wide",
+              "photos": [
+                5
+              ]
+            },
+            {
+              "layout": "landscape-trio",
+              "photos": [
+                0,
+                1,
+                2
+              ]
+            },
+            {
+              "layout": "portrait-landscape",
+              "photos": [
+                24,
+                26
+              ]
+            },
+            {
+              "layout": "pair-landscape",
+              "photos": [
+                6,
+                17
+              ]
+            },
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                8,
+                20
+              ]
+            }
+          ]
         },
         {
-          "id": "path",
+          "id": "c48900",
           "type": "chapter",
-          "name": "The Path",
-          "text": "Most of the good ones are on the way somewhere else. Placeholder words.",
+          "name": "Humans",
+          "text": "Life through my lens.",
           "photos": {
             "from": "travel",
             "start": 3,
             "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "wide",
+              "photos": [
+                25
+              ]
+            },
+            {
+              "layout": "landscape-portrait",
+              "photos": [
+                14,
+                21
+              ]
+            },
+            {
+              "layout": "portrait-landscape",
+              "photos": [
+                16,
+                22
+              ]
+            }
+          ]
         },
         {
-          "id": "light-t",
+          "id": "ckwyd5",
           "type": "chapter",
-          "name": "The Light",
-          "text": "The same street at seven and at noon. Placeholder words.",
+          "name": "The Skies",
+          "text": "\"Cause you're a sky full of stars\"",
           "photos": {
             "from": "travel",
             "start": 6,
             "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "wide",
+              "photos": [
+                9
+              ]
+            },
+            {
+              "layout": "pair-mixed",
+              "photos": [
+                10,
+                11
+              ]
+            },
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                12,
+                11
+              ]
+            }
+          ]
         },
         {
           "id": "next",
@@ -350,73 +440,160 @@
       ]
     },
     {
-      "key": "infants",
-      "title": "Infants",
-      "next": "portraits",
+      "key": "portraits",
+      "title": "Portraits",
+      "next": "travel",
       "chapters": [
         {
           "id": "intro",
           "type": "hero",
           "name": "Intro",
-          "title": "Infants",
-          "label": "The very small",
           "style": "photo",
-          "photo": "infants:2"
+          "photo": "portraits:4",
+          "title": "Portraits",
+          "label": "People & Presence"
         },
         {
           "id": "grid",
           "type": "zgrid",
           "name": "Overview",
-          "caption": "Tiny, for now",
-          "photos": {
-            "from": "infants",
-            "start": 0,
-            "count": 11
-          },
-          "text": "Placeholder words. They are this small for about a week. Soft light, warm rooms, and no rush at all.",
+          "nav": false,
+          "label": "People & Presence",
+          "text": "Portraits of the people you love, to be cherished for years.",
           "cue": "Scroll",
-          "label": "The very small",
-          "nav": false
+          "photos": {
+            "from": "portraits",
+            "start": 2,
+            "count": 12,
+            "list": [
+              29,
+              21,
+              42,
+              5,
+              38,
+              7,
+              34,
+              9,
+              25,
+              23,
+              35,
+              44
+            ]
+          },
+          "show": false
         },
         {
           "id": "wide",
           "type": "wide",
           "name": "Opening",
           "nav": false,
-          "photo": "infants:5"
+          "photo": "portraits:40"
         },
         {
-          "id": "hands",
+          "id": "first",
           "type": "chapter",
-          "name": "Little Hands",
-          "text": "They are this small for about a week. Placeholder words.",
+          "name": "Family",
+          "text": "Everyone’s included, from the youngest to the oldest.",
           "photos": {
-            "from": "infants",
+            "from": "portraits",
             "start": 0,
             "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "pair-tall",
+              "photos": [
+                0,
+                1
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                15
+              ]
+            },
+            {
+              "layout": "two-portrait",
+              "photos": [
+                22,
+                39
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "pair-landscape",
+              "photos": [
+                36,
+                8
+              ],
+              "phone": "stack"
+            },
+            {
+              "layout": "landscape-portrait",
+              "photos": [
+                3,
+                6
+              ],
+              "phone": "side"
+            },
+            {
+              "layout": "wide",
+              "photos": [
+                14
+              ]
+            }
+          ]
         },
         {
-          "id": "sleep",
+          "id": "second",
           "type": "chapter",
-          "name": "Sleep",
-          "text": "Soft light, warm rooms, and no rush at all. Placeholder words.",
+          "name": "Couples",
+          "text": "Just the two of you.",
           "photos": {
-            "from": "infants",
+            "from": "portraits",
             "start": 3,
             "count": 10
-          }
-        },
-        {
-          "id": "home",
-          "type": "chapter",
-          "name": "At Home",
-          "text": "Familiar corners, new people. Placeholder words.",
-          "photos": {
-            "from": "infants",
-            "start": 6,
-            "count": 10
-          }
+          },
+          "plan": [
+            {
+              "layout": "wide",
+              "photos": [
+                47
+              ]
+            },
+            {
+              "layout": "landscape-portrait",
+              "photos": [
+                34,
+                17
+              ]
+            },
+            {
+              "layout": "portrait-landscape",
+              "photos": [
+                43,
+                49
+              ],
+              "phone": "stagger"
+            },
+            {
+              "layout": "pair-mixed",
+              "photos": [
+                16,
+                46
+              ],
+              "phone": "side"
+            },
+            {
+              "layout": "landscape-centre",
+              "photos": [
+                50
+              ],
+              "phone": "stack"
+            }
+          ]
         },
         {
           "id": "next",
@@ -433,8 +610,8 @@
           "id": "intro",
           "type": "hero",
           "name": "Intro",
-          "style": "photo",
-          "photo": "portraits:6",
+          "style": "simple",
+          "photo": "events:5",
           "title": "About",
           "label": "Photographer & storyteller"
         },
@@ -442,11 +619,10 @@
           "id": "hello",
           "type": "bio",
           "name": "Hello",
-          "photo": "portraits:9",
+          "photo": "events:35",
           "paragraphs": [
-            "Placeholder bio. I am a photographer who prefers daylight, patience and people who forget the camera is there.",
-            "I work in portraits, events and travel, and I keep a short list of clients so each session gets real attention. Edit this text on the settings page.",
-            "When I am not shooting I am usually walking somewhere with a coffee, looking at how the light falls."
+            "I’m Nate, a photographer based in New York City, specializing in events and portraits. I work with you to photograph your special day from weddings, engagement parties, bar and bat mitzvahs, to portraits and photoshoots.\n",
+            "My approach is friendly and attentive. I stay organized, keep the day moving and let the moments happen, so you can be fully present. If you’re planning an event or a session, I'm happy to discuss!"
           ]
         },
         {
@@ -466,21 +642,8 @@
               "title": "Deliver carefully",
               "text": "A considered gallery, edited with restraint, within two weeks."
             }
-          ]
-        },
-        {
-          "id": "selected",
-          "type": "chapter",
-          "name": "Selected",
-          "text": "A few frames to finish on. Placeholder words.",
-          "photos": {
-            "from": "portraits",
-            "start": 2,
-            "count": 8
-          },
-          "layout": [
-            "pair-tall"
-          ]
+          ],
+          "show": false
         },
         {
           "id": "next",
@@ -491,23 +654,25 @@
             "href": "/inquire/"
           }
         }
-      ]
+      ],
+      "description": "Nate is a New York City photographer specializing in events and portraits"
     }
   ],
   "contact": {
-    "email": "hello@example.com",
-    "instagram": "https://www.instagram.com/"
+    "email": "natephotos.ny@gmail.com",
+    "instagram": "https://www.instagram.com/natephotos.ny",
+    "phone": "515-444-6131"
   },
   "inquire": {
     "title": "Inquire",
-    "intro": "Tell me a little about what you have in mind and I will reply within a couple of days. Placeholder words.",
+    "intro": "Tell me a little about what you have in mind and I will reply as soon as I can. (Yes, I really get these)",
     "submit": "Send inquiry",
     "thanks": "Thank you. Your email app should open with your message ready to send. If it did not, write to the address below."
   },
   "seo": {
     "titleSuffix": " · NatePhotos",
     "homeTitle": "NatePhotos Photography",
-    "description": "Portrait, event, travel and newborn photography. Placeholder description: edit it on the settings page.",
-    "ogImage": "portraits:2"
+    "description": "Portrait, event, and travel photography",
+    "ogImage": "events:26"
   }
 }

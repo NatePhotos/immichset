@@ -1,4 +1,21 @@
 {
   "intensity": "normal",
-  "overrides": {}
+  "overrides": {
+    "color.rose": "#b73f2a",
+    "color.rose-hover": "#c05644",
+    "zgrid.pace": [
+      [
+        0,
+        0.22,
+        0.78,
+        1
+      ],
+      [
+        0,
+        0.22,
+        0.69,
+        1
+      ]
+    ]
+  }
 }

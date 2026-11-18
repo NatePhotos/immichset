@@ -300,6 +300,8 @@ try {
 
   section('order, favourites, downloads');
   await check('oldest first reverses the run', async () => {
+    /* a new gallery starts the way the last one was set, so say which way this one runs */
+    await patch(`/api/admin/galleries/${galleryId}`, { sortOrder: 'newest' });
     const newest = (await clientJson(`/api/g/${SLUG}/assets`)).body.assets.map(a => a.id);
     await patch(`/api/admin/galleries/${galleryId}`, { sortOrder: 'oldest' });
     const oldest = (await clientJson(`/api/g/${SLUG}/assets`)).body.assets.map(a => a.id);
@@ -311,7 +313,8 @@ try {
     await patch(`/api/admin/galleries/${galleryId}`, { sortOrder: 'oldest' });
     const after = await adminJson('/api/admin/me');
     is(after.defaultSort, 'oldest', 'remembered order');
-    await patch(`/api/admin/galleries/${galleryId}`, { sortOrder: 'newest' });
+    /* put back what was remembered before this run, so a smoke test does not change the next gallery's start */
+    await patch(`/api/admin/galleries/${galleryId}`, { sortOrder: me?.defaultSort === 'oldest' ? 'oldest' : 'newest' });
   });
   await check('a nonsense focal point falls back to the centre', async () => {
     const r = await patch(`/api/admin/galleries/${galleryId}`, { coverFocus: '900 nonsense' });
@@ -594,6 +597,22 @@ try {
       });
     } else skipped('trash the uploaded photo again', 'the Immich key cannot delete');
   }
+  /* documents: make an invoice, check the server adds it up, print it, then delete it */
+  let docId = null;
+  await check('documents: an invoice is added up by the server and prints', async () => {
+    const h = { 'content-type': 'application/json' };
+    const c = await adminFetch('/api/admin/documents', { method: 'POST', headers: h, body: JSON.stringify({ kind: 'invoice' }) });
+    is(c.status, 201, 'create status');
+    const d = await c.json(); docId = d.id;
+    const u = await adminFetch(`/api/admin/documents/${docId}`, { method: 'PUT', headers: h,
+      body: JSON.stringify({ number: `smoke-${Date.now()}`, client: 'smoke-check', date: d.date, rev: d.rev, body: { items: [{ desc: 'a', amount: '10.50' }, { desc: 'b', amount: '4' }], taxBp: 0 } }) });
+    is(u.status, 200, 'save status');
+    is((await u.json()).total, 1450, 'total in cents');
+    const p = await adminFetch(`/admin/documents/${docId}/print`);
+    is(p.status, 200, 'print page status');
+    ok((await p.text()).includes('smoke-check'), 'the print page names the client');
+  });
+  if (docId) await adminFetch(`/api/admin/documents/${docId}`, { method: 'DELETE' });
 } catch (e) {
   fail++;
   failures.push(`run aborted: ${e.message}`);

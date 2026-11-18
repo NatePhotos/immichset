@@ -96,3 +96,10 @@ test('a calls with no argument sends no body', async () => {
   const c = calls.find(x => x.route === '/2/users/get_current_account');
   assert.equal(c.body, undefined); assert.equal(c.hdr['content-type'], undefined);
 });
+
+test('a file is moved with one call that does not rename on a clash', async () => {
+  const { dbx, calls } = mk({ '/2/files/move_v2': () => ({ status: 200, json: {} }) });
+  await dbx.move('/g/ab12cd34-clip.mov', '/g/ab12cd34/clip.mov');
+  const c = calls.find(x => x.route === '/2/files/move_v2');
+  assert.deepEqual(JSON.parse(c.body), { from_path: '/g/ab12cd34-clip.mov', to_path: '/g/ab12cd34/clip.mov', autorename: false });
+});

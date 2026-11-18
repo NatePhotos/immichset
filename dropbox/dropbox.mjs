@@ -124,9 +124,14 @@ export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now,
     }
   }
 
+  /* a file moved to a new path; the target folder is made on the way */
+  async function move(from, to) {
+    await rpc('files/move_v2', { from_path: from, to_path: to, autorename: false });
+  }
+
   async function account() {
     return (await rpc('users/get_current_account')).json();
   }
 
-  return { configured, token, upload, tempLink, remove, account };
+  return { configured, token, upload, tempLink, remove, move, account };
 }

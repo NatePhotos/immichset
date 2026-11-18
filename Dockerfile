@@ -19,6 +19,7 @@ COPY health ./health
 COPY dropbox ./dropbox
 COPY mail ./mail
 COPY site ./site
+COPY documents ./documents
 COPY zip ./zip
 COPY web ./web
 

@@ -142,6 +142,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 /* ---------- cards ---------- */
 h3.sec{font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;margin:34px 0 14px;color:var(--muted)}
 h3.sec:first-child{margin-top:0}
+.listbar{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}.listbar input{flex:1 1 220px;min-width:0}.listbar select{flex:0 0 auto}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
 .card{border:1px solid var(--line);cursor:pointer;transition:border-color .2s}
 .card:hover{border-color:var(--fg)}
@@ -413,6 +414,7 @@ var LUCIDE = {
  "triangle-alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
  "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>",
  "circle-x": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>",
+ "file-text": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>",
  "plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
  "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>",
  "chevron-left": "<path d=\"m15 18-6-6 6-6\"/>",
@@ -830,7 +832,21 @@ function listView(){
        + '<li>Press <b>New gallery</b>, pick the album and give it a name.</li><li>Press <b>Copy link</b> and send it to your client.</li></ol>';
   } else {
     h += '<div class="status" id="stTotal" style="margin-bottom:14px"></div>';
-    h += '<div class="cards">' + S.galleries.map(function(g){
+    h += '<div class="listbar"><input type="search" id="glSearch" placeholder="Search galleries" aria-label="Search galleries" autocomplete="off">'
+       + '<select id="glSort" aria-label="Sort galleries">'
+       + '<option value="added">Date added: newest first</option><option value="added-old">Date added: oldest first</option>'
+       + '<option value="name">Name: A to Z</option></select></div>'
+       + '<div class="cards" id="cardGrid"></div>';
+  }
+  $("root").innerHTML = h + '</div>';
+  if (S.galleries.length) wireList();
+  if ($("emptyNew")) $("emptyNew").onclick = function(){ editorView(null); };
+  if (S.galleries.length) showStorage();
+}
+/* search and order apply to the cards already on the page; the data comes from the server newest-first */
+var LIST = { q:"", sort:"added" };
+try { var ls = localStorage.getItem("gl-sort"); if (ls === "name" || ls === "added-old") LIST.sort = ls; } catch(e){}
+function cardHtml(g){
       var pill = g.expired ? '<span class="pill exp">Expired</span>'
                : g.publishedAt ? '<span class="pill live">Live</span>' : '<span class="pill draft">Draft</span>';
       var tags = [];
@@ -846,35 +862,59 @@ function listView(){
         + statusLine(g)
         + '<div class="status" data-size="'+g.id+'"></div>'
         + (tags.length ? '<div class="tags">'+tags.join("")+'</div>' : '')
-        + '</div></div>';
-    }).join("") + '</div>';
-  }
-  $("root").innerHTML = h + '</div>';
-  Array.prototype.forEach.call(document.querySelectorAll(".card"), function(c){
-    c.onclick = function(ev){
-      var id = Number(c.dataset.id);
-      if (ev.target.closest("[data-cover]")) return openGallery(id, "design", "cover-photo");
-      openGallery(id);   /* photos first, like Pixieset */
-    };
-  });
-  Array.prototype.forEach.call(document.querySelectorAll(".nocov"), function(e){
-    e.onkeydown = function(ev){
-      if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); ev.stopPropagation(); openGallery(Number(e.closest(".card").dataset.id), "design", "cover-photo"); }
-    };
-  });
-  if ($("emptyNew")) $("emptyNew").onclick = function(){ editorView(null); };
-  if (S.galleries.length) showStorage();
+        + '</div></div>'
+}
+function shownGalleries(){
+  var q = LIST.q.trim().toLowerCase();
+  var rows = S.galleries.map(function(g, i){ return { g:g, i:i }; });
+  if (q) rows = rows.filter(function(r){
+    return (r.g.title + " " + (r.g.subtitleText || "") + " " + r.g.slug).toLowerCase().indexOf(q) >= 0; });
+  rows.sort(LIST.sort === "name"
+    ? function(a, b){ return a.g.title.localeCompare(b.g.title, undefined, { numeric:true, sensitivity:"base" }) || a.i - b.i; }
+    : LIST.sort === "added-old" ? function(a, b){ return b.i - a.i; } : function(a, b){ return a.i - b.i; });
+  return rows.map(function(r){ return r.g; });
+}
+function paintCards(){
+  var rows = shownGalleries();
+  $("cardGrid").innerHTML = rows.length ? rows.map(cardHtml).join("")
+    : '<div class="status" style="grid-column:1/-1;padding:18px 0">No galleries match \u201c' + esc(LIST.q.trim()) + '\u201d.</div>';
+  fillSizes();
+}
+function wireList(){
+  $("glSearch").value = LIST.q; $("glSort").value = LIST.sort;
+  $("glSearch").oninput = function(){ LIST.q = this.value; paintCards(); };
+  $("glSort").onchange = function(){
+    LIST.sort = this.value;
+    try { localStorage.setItem("gl-sort", LIST.sort); } catch(e){}
+    paintCards();
+  };
+  $("cardGrid").onclick = function(ev){
+    var c = ev.target.closest(".card"); if (!c) return;
+    var id = Number(c.dataset.id);
+    if (ev.target.closest("[data-cover]")) return openGallery(id, "design", "cover-photo");
+    openGallery(id);   /* photos first, like Pixieset */
+  };
+  $("cardGrid").onkeydown = function(ev){
+    var e = ev.target.closest(".nocov");
+    if (e && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); ev.stopPropagation(); openGallery(Number(e.closest(".card").dataset.id), "design", "cover-photo"); }
+  };
+  paintCards();
 }
 /* sizes come from Immich and can take a moment on a big library, so the list paints first */
+var STORAGE = null;
+function fillSizes(){
+  if (!STORAGE) return;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-size]"), function(e){
+    var x = STORAGE.galleries[e.dataset.size];
+    if (x) e.textContent = gb(x.bytes) + " \u00b7 " + x.photos + (x.photos === 1 ? " file" : " files");
+  });
+}
 function showStorage(){
   api("/storage").then(function(r){
     if (!r.ok || !r.body || !$("stTotal")) return;
-    var u = r.body;
-    $("stTotal").textContent = gb(u.totalBytes) + " across all galleries" + (u.unreadable ? " (some albums could not be read)" : "");
-    Array.prototype.forEach.call(document.querySelectorAll("[data-size]"), function(e){
-      var x = u.galleries[e.dataset.size];
-      if (x) e.textContent = gb(x.bytes) + " \u00b7 " + x.photos + (x.photos === 1 ? " file" : " files");
-    });
+    STORAGE = r.body;
+    $("stTotal").textContent = gb(STORAGE.totalBytes) + " across all galleries" + (STORAGE.unreadable ? " (some albums could not be read)" : "");
+    fillSizes();
   });
 }
 
@@ -2793,6 +2833,8 @@ window.AdminKit = { $:$, api:api, esc:esc, toast:toast, chrome:chrome, listView:
 <script src="/design-admin.js"></script>
 <script src="/builder-admin.js"></script>
 <script src="/sitewide-admin.js"></script>
+<script src="/logo-cutout.js"></script>
+<script src="/documents-admin.js"></script>
 <script src="/home.js"></script>
 </body>
 </html>

@@ -18,6 +18,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, extname, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createSite } from './site/routes.mjs';
+import { createDocuments } from './documents/routes.mjs';
 import { DEFAULT_DESIGN, RANGES, ENUMS, FONTS, THEMES, COVER_LAYOUTS, COLOR_PRESETS, TYPE_PRESETS, normaliseDesign, effectiveDesign, isDefaultDesign, designCss, fontLink, fontHref, designWarnings, serializeDesignFile, parseDesignFile } from './design/design.mjs';
 import { overview } from './admin/overview.mjs';
 import { createZipWriter } from './zip/writer.mjs';
@@ -746,23 +747,41 @@ function emailHtml(g, bodyText, opts = {}) {
 </td></tr></table></body></html>`;
 }
 
+/* The same message as plain text: sent beside the HTML so filters and text-only clients get a real body. */
+function emailText(g, bodyText, opts = {}) {
+  const url  = galleryUrl(g);
+  const when = g.expires_at
+    ? new Date(g.expires_at).toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' })
+    : '';
+  const brand = CFG.brandName || '';
+  return [
+    g.title + (g.subtitle ? ` \u2014 ${prettyDate(g.subtitle)}` : ''),
+    fillVars(bodyText, g),
+    `View your gallery: ${url}`,
+    opts.showExpiry && when ? `Available until ${when}` : '',
+    brand,
+  ].filter(Boolean).join('\n\n');
+}
+
 function tmpl(kind, g, extra) {
   if (kind === 'ready') {
     return {
       subject: fillVars(extra?.subject || 'Your photos are ready \u2014 {{title}}', g),
       html: emailHtml(g, extra?.body || 'Your photos are ready to view and download.',
                       { showExpiry: extra?.showExpiry !== false, coverUrl: extra?.coverUrl }),
+      text: emailText(g, extra?.body || 'Your photos are ready to view and download.',
+                      { showExpiry: extra?.showExpiry !== false }),
     };
   }
   const days = extra?.days;
   const lead = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
   const when = g.expires_at
     ? new Date(g.expires_at).toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' }) : '';
+  const reminder = `Your gallery expires ${lead}.\n\nAfter ${when} it will no longer be available, so please download anything you would like to keep.`;
   return {
     subject: `Reminder: ${g.title} expires ${lead}`,
-    html: emailHtml(g,
-      `Your gallery expires ${lead}.\n\nAfter ${when} it will no longer be available, so please download anything you would like to keep.`,
-      { showExpiry: true }),
+    html: emailHtml(g, reminder, { showExpiry: true }),
+    text: emailText(g, reminder, { showExpiry: true }),
   };
 }
 
@@ -779,6 +798,7 @@ async function sendLoginCode(email, code) {
     headers: { 'authorization': `Bearer ${CFG.resendKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       from: CFG.mailFrom, to: [email], subject: `${code} is your sign-in code`, html,
+      text: `Your sign-in code: ${code}\n\nUse this code to finish signing in to your gallery admin. It expires in 10 minutes. If you didn't try to sign in, someone has your password \u2014 change it.`,
       ...(CFG.mailReplyTo ? { reply_to: CFG.mailReplyTo } : {}),
     }),
   });
@@ -794,7 +814,7 @@ async function sendMailKind(g, email, kind, logKind, extra) {
       method: 'POST',
       headers: { 'authorization': `Bearer ${CFG.resendKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        from: CFG.mailFrom, to: [email], subject: t.subject, html: t.html,
+        from: CFG.mailFrom, to: [email], subject: t.subject, html: t.html, text: t.text,
         ...(CFG.mailReplyTo ? { reply_to: CFG.mailReplyTo } : {}),
       }),
     });
@@ -868,6 +888,7 @@ function runBackup(force = false) {
 
     const cov = backupCovers(); backupMailImages();
     const siteCopy = site.backup(CFG.backupDir);
+    documents.backup(CFG.backupDir);
     const size = statSync(final).size;
     console.log(`backup written: ${final} (${(size / 1024).toFixed(0)} KB)`
       + (cov ? `, covers ${cov.held} held${cov.copied ? ` (+${cov.copied})` : ''}${cov.pruned ? ` -${cov.pruned}` : ''}` : '')
@@ -1317,6 +1338,7 @@ async function serveGalleryPage(res, gallery) {
 
 /* the public website editor: its own tables, files and routes, see site/ */
 const site = createSite({ db, cfg: CFG, json, readJson, adminOk, immich, canUpload, tellAdmin });
+const documents = createDocuments({ db, cfg: CFG, json, readJson, adminOk, originOk, mailReady, sessionOnly, sendMail: resendSend });
 
 const server = createServer(async (req, res) => {
   res.gzOk = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
@@ -1399,6 +1421,7 @@ const server = createServer(async (req, res) => {
       return await adminRoutes(req, res, path, url);
     }
     if (path.startsWith('/admin/site-preview/')) return await site.preview(req, res, path);
+    if (/^\/admin\/documents\/\d+\/print\/?$/.test(path)) return documents.printPage(req, res, path);
     { const dp = path.match(/^\/admin\/design-preview\/(site|\d{1,9})\/?$/); if (dp) return await serveDesignPreview(req, res, dp[1]); }
     if (path === '/admin' || path.startsWith('/admin/')) return await serveStatic(res, 'admin.html');
 
@@ -1730,10 +1753,24 @@ function dropbox() {
   return dbxCache.dbx;
 }
 
+/* The clip's own name is what the client's browser saves, so the id that keeps same-named clips apart
+   goes in a folder, not in the name. */
+function dropboxPath(g, assetId, fileName) {
+  return `/${safeName(g.slug, 'gallery')}/${assetId.slice(0, 8)}/${safeName(fileName)}`;
+}
+/* copies uploaded as `<id>-<name>` are moved to `<id>/<name>` so they download under the real name */
+async function dropboxTidy(r) {
+  const id8 = r.asset_id.slice(0, 8);
+  const m = r.path.match(/^(.*)\/([^/]+)$/);
+  if (!m || r.status !== 'ready' || !m[2].startsWith(id8 + '-') || m[1].endsWith('/' + id8)) return;
+  const to = `${m[1]}/${id8}/${m[2].slice(id8.length + 1)}`;
+  try { await dropbox().move(r.path, to); q.dbxPut.run(r.gallery_id, r.asset_id, to, 'ready', r.bytes, null, Date.now()); }
+  catch (e) { console.error('dropbox rename failed:', r.path, e.message); }
+}
 async function dropboxPut(g, a) {
   const dbx = dropbox();
   const info = await immichJson(`/api/assets/${a.id}`);
-  const path = `/${safeName(g.slug, 'gallery')}/${a.id.slice(0, 8)}-${safeName(info.originalFileName)}`;
+  const path = dropboxPath(g, a.id, info.originalFileName);
   q.dbxPut.run(g.id, a.id, path, 'uploading', null, null, Date.now());
   try {
     const up = await immich(`/api/assets/${a.id}/original`);
@@ -1760,7 +1797,8 @@ async function dropboxSweep() {
   try {
     const now = Date.now();
     for (const g of q.gallAll.all()) {
-      const rows = q.dbxFor.all(g.id);
+      for (const r of q.dbxFor.all(g.id)) await dropboxTidy(r);
+      const rows = q.dbxFor.all(g.id);   /* read after the renames, so every path is current */
       const expires = g.expires_at ? new Date(g.expires_at).getTime() : NaN;
       const dated = Number.isFinite(expires);
       /* past the grace period: every copy goes */
@@ -2364,6 +2402,7 @@ function gallDto(g) {
 
 async function adminRoutes(req, res, path, url) {
   if (path === '/api/admin/site' || path.startsWith('/api/admin/site/')) return site.admin(req, res, path, url);
+  if (path === '/api/admin/documents' || path.startsWith('/api/admin/documents/')) return documents.admin(req, res, path, url);
   if (path === '/api/admin/overview' && req.method === 'GET') {
     /* the getting-started list is only for installs made through the setup page, and only until it is dismissed */
     let getting = null;
@@ -3441,12 +3480,12 @@ function recipientView(r) {
 }
 
 /* one call to the mail service; never throws */
-async function resendSend({ to, subject, html, text, headers, idemKey, replyTo }) {
+async function resendSend({ to, subject, html, text, headers, idemKey, attachments, replyTo }) {
   try {
     const r = await fetch(`${CFG.resendBase}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${CFG.resendKey}`, 'content-type': 'application/json', ...(idemKey ? { 'idempotency-key': idemKey } : {}) },
-      body: JSON.stringify({ from: CFG.mailFrom, to: [to], subject, html, text, ...(headers ? { headers } : {}),
+      body: JSON.stringify({ from: CFG.mailFrom, to: [to], subject, html, text, ...(headers ? { headers } : {}), ...(attachments ? { attachments } : {}),
                              ...((replyTo || CFG.mailReplyTo) ? { reply_to: replyTo || CFG.mailReplyTo } : {}) }),
       signal: AbortSignal.timeout(20_000),
     });
@@ -3874,7 +3913,7 @@ async function tellAdmin(subject, lines) {
     const r = await fetch(`${CFG.resendBase}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${CFG.resendKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: CFG.mailFrom, to: [CFG.adminEmail], subject, html }),
+      body: JSON.stringify({ from: CFG.mailFrom, to: [CFG.adminEmail], subject, html, text: lines.join('\n\n') }),
     });
     if (!r.ok) console.error('admin notice failed', r.status);
   } catch (e) { console.error('admin notice failed', e.message); }

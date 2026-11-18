@@ -41,6 +41,7 @@ FILES=(server.mjs web/admin.html web/index.html web/site-admin.js web/design-adm
        site/blocks/embed.mjs site/blocks/gallery-cards.mjs site/blocks/heading.mjs site/blocks/hero.mjs site/blocks/image-text.mjs site/blocks/image.mjs site/blocks/photo-grid.mjs
        site/blocks/registry.mjs site/blocks/rich-text.mjs site/blocks/spacer.mjs
        site/assets/site.css site/assets/site.js site/assets/blocks.css site/assets/motion.js site/assets/edit-bridge.js site/assets/bands.css site/assets/bands.js zip/writer.mjs zip/queue.mjs health/watchdog.mjs dropbox/dropbox.mjs mail/blast.mjs mail/inquiry.mjs
+       documents/money.mjs documents/store.mjs documents/render.mjs documents/routes.mjs documents/assets/fonts/italiana-400.woff2 documents/assets/fonts/hanken-grotesk-variable.woff2 web/documents-admin.js web/logo-cutout.js
        design/design.mjs design/css.mjs config/settings.mjs config/store.mjs config/request.mjs setup/claim.mjs setup/checks.mjs setup/provision.mjs setup/server.mjs web/setup.html)
 PREV="$DEST/.previous"
 
