@@ -1698,7 +1698,7 @@ function paneSet(g, setId){
         + '<button class="nav prev" data-lb="prev" title="Previous">‹</button>'
         + '<button class="nav next" data-lb="next" title="Next">›</button>'
         + '<div class="stage" id="lbxStage"></div>'
-        + '<div class="lbxbar"><span class="n" id="lbxN"></span><span id="lbxActs"></span></div>';
+        + '<div class="lbxbar"><span class="n" id="lbxN"></span><span class="n" id="lbxCopy"></span><span id="lbxActs"></span></div>';
       document.body.appendChild(lbEl);
       lbEl.onclick = function(ev){
         var k = ev.target.dataset.lb;
@@ -1725,6 +1725,7 @@ function paneSet(g, setId){
   function showLb(){
     var a = list[lbIdx]; if (!a) return closeLb();
     var st = document.getElementById("lbxStage"); st.innerHTML = "";
+    document.getElementById("lbxCopy").textContent = "";
     if (a.isImage){
       var im = document.createElement("img"); im.src = imgSrc(a.id, "preview"); st.appendChild(im);
     } else {
@@ -1733,11 +1734,23 @@ function paneSet(g, setId){
       v.poster = imgSrc(a.id, "preview");
       v.controls = true; v.playsInline = true; v.preload = "metadata";
       st.appendChild(v);
+      copyStatus(a);
     }
     document.getElementById("lbxN").textContent =
       (lbIdx + 1) + " / " + list.length + (a.id === S.g.coverAssetId ? "  ·  cover" : "");
     document.getElementById("lbxActs").innerHTML = actionsFor(a.id).length
       ? '<button class="lbdots" data-lb="menu" title="More">⋮</button>' : '';
+  }
+  /* clients play a large video only from Immich's lighter copy, so its preview says whether that copy exists yet */
+  function copyStatus(a){
+    function say(b){
+      var el = document.getElementById("lbxCopy");
+      if (!el || list[lbIdx] !== a || (b && !b.large)) return;      /* moved on meanwhile, or not a large video */
+      var s = b ? b.status : "unknown";
+      el.textContent = s === "ready" ? "Viewing copy ready \u00b7 " + mb(b.copyBytes) : s === "none" ? "No smaller copy yet" : "Couldn't check the viewing copy";
+    }
+    api("/video-copy/" + a.id + "?albumId=" + encodeURIComponent(set.albumId))
+      .then(function(r){ say(r.ok ? r.body : null); }, function(){ say(null); });
   }
   function closeLb(){
     document.removeEventListener("keydown", lbKeys);

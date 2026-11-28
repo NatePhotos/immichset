@@ -763,7 +763,7 @@ async function videoCopy(assetId, albumIds) {
       var el = document.getElementById("lbxCopy");
       if (!el || list[lbIdx] !== a || (b && !b.large)) return;      /* moved on meanwhile, or not a large video */
       var s = b ? b.status : "unknown";
-      el.textContent = s === "ready" ? "Viewing copy ready · " + mb(b.copyBytes) : s === "none" ? "No smaller copy yet" : "Couldn't check the viewing copy";
+      el.textContent = s === "ready" ? "Viewing copy ready \u00b7 " + mb(b.copyBytes) : s === "none" ? "No smaller copy yet" : "Couldn't check the viewing copy";
     }
     api("/video-copy/" + a.id + "?albumId=" + encodeURIComponent(set.albumId))
       .then(function(r){ say(r.ok ? r.body : null); }, function(){ say(null); });

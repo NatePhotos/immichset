@@ -88,3 +88,19 @@ test('the gallery page plays a large video from the playback copy only, with no 
   assert.ok(gate < start.indexOf('b.classList.toggle("on", vqCanOrig())'), 'before the menu is shown');
   assert.ok(gate < start.indexOf('"video-orig"'), 'before the original is asked for');
 });
+
+test('the admin can see whether a smaller copy exists: ready, not yet, or unknown', async () => {
+  const copy = async id => (await (await get(`/api/admin/video-copy/${id}?albumId=${ALBUM}`, H)).json());
+  assert.deepEqual(await copy(OVER), { large: true, status: 'ready', originalBytes: LIMIT + 1, copyBytes: 300 * MiB });
+  assert.deepEqual(await copy(SAME), { large: true, status: 'none', originalBytes: 3 * GB, copyBytes: 3 * GB });
+  assert.deepEqual(await copy(NO_HEADERS), { large: true, status: 'unknown', originalBytes: 3 * GB, copyBytes: 0 });
+  assert.equal((await copy(NO_SIZE)).status, 'unknown');
+  assert.equal((await copy(AT_LIMIT)).large, false);
+  assert.equal((await get(`/api/admin/video-copy/${OVER}`)).status, 401, 'admin only');
+});
+
+test('the admin preview of a large video names the state of its copy', () => {
+  const admin = readFileSync(new URL('../../web/admin.html', import.meta.url), 'utf8');
+  for (const s of ['"Viewing copy ready \\u00b7 " + mb(b.copyBytes)', '"No smaller copy yet"', '"Couldn\'t check the viewing copy"', 'id="lbxCopy"', 'copyStatus(a);'])
+    assert.ok(admin.includes(s), s);
+});

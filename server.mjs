@@ -1236,6 +1236,23 @@ async function markPlaybackOnly(list, albumIds) {
   for (const a of list) out.push(a.isImage ? a : { ...a, playbackOnly: isLargeVideo(await originalBytes(a.id, albumIds)) });
   return out;
 }
+/* the total size of one of an asset's streams, read from a one-byte range request; 0 when it cannot be read */
+async function streamBytes(path) {
+  let r;
+  try { r = await immich(path, { headers: { range: 'bytes=0-0' } }); } catch { return 0; }
+  const whole = /\/(\d+)\s*$/.exec(r.headers.get('content-range') || '');
+  const n = r.status === 206 ? Number(whole?.[1]) || 0 : r.status === 200 ? Number(r.headers.get('content-length')) || 0 : 0;
+  try { await r.body?.cancel(); } catch {}
+  return n;
+}
+/* Without a smaller copy Immich plays the original itself, so a playback stream the size of the original
+   means there is no lighter copy yet. */
+async function videoCopy(assetId, albumIds) {
+  const [size, original, copy] = await Promise.all([originalBytes(assetId, albumIds),
+    streamBytes(`/api/assets/${assetId}/original`), streamBytes(`/api/assets/${assetId}/video/playback`)]);
+  return { large: isLargeVideo(size), status: !original || !copy ? 'unknown' : copy === original ? 'none' : 'ready',
+           originalBytes: original, copyBytes: copy };
+}
 
 /* ------------------------------------------------------------------ session */
 function sessionFor(req, gallery) {
@@ -2835,6 +2852,13 @@ async function adminRoutes(req, res, path, url) {
 
   const im = path.match(/^\/api\/admin\/img\/([0-9a-f-]{36})$/i);
   if (im) return proxyImage(req, res, im[1], url.searchParams.get('size') || 'thumbnail');
+
+  /* the admin's preview of a large video says whether Immich has made its lighter copy yet */
+  const vc = path.match(/^\/api\/admin\/video-copy\/([0-9a-f-]{36})$/i);
+  if (vc && req.method === 'GET') {
+    const albumId = url.searchParams.get('albumId') || '';
+    return json(res, 200, await videoCopy(vc[1], /^[0-9a-f-]{36}$/i.test(albumId) ? [albumId] : []));
+  }
 
   if (path === '/api/admin/galleries' && req.method === 'GET')
     return json(res, 200, q.gallAll.all().map(gallDto));
