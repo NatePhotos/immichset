@@ -276,6 +276,8 @@ try {
       /* ask for the first kilobyte: an original can be a gigabyte of video, and
          pulling it down every run would make this unrunnable */
       const r = await clientFetch(`/api/g/${SLUG}/img/${first()}?size=${size}`, { headers: { range: 'bytes=0-1023' } });
+      /* a video over 2 GB has no full-quality playback: the refusal is the right answer */
+      if (size === 'video-orig' && assets[0].playbackOnly) { is(r.status, 403, 'status'); return 'refused: a large video'; }
       ok(r.status === 206 || r.status === 200, `status ${r.status}`);
       const got = (await r.arrayBuffer()).byteLength;
       ok(got > 0, 'empty body');

@@ -1209,6 +1209,34 @@ async function storageUsage() {
   return { totalBytes: [...all.values()].reduce((a, n) => a + n, 0), galleries, unreadable };
 }
 
+/* ------------------------------------------------------------- large videos
+   A video whose original is over 2048 MB is large: clients play it only from Immich's lighter playback copy,
+   and still download the original. A size that cannot be found counts as large. */
+const LARGE_VIDEO_BYTES = 2048 * 1048576;
+const isLargeVideo = n => !(n > 0) || n > LARGE_VIDEO_BYTES;
+/* sizes asked for one asset at a time, for a video newer than its album's size list: a size is kept ten
+   minutes like that list, a missing one only a minute, so a video Immich has not read yet is asked about again */
+const assetBytes = new Map();
+async function originalBytes(assetId, albumIds) {
+  for (const albumId of albumIds) {
+    const n = (await albumSizeMap(albumId).catch(() => null))?.get(assetId) || 0;
+    if (n > 0) return n;
+  }
+  const c = assetBytes.get(assetId);
+  if (c && Date.now() - c.at < (c.n ? 600_000 : 60_000)) return c.n;
+  let n = 0;
+  try { n = Number((await immichJson(`/api/assets/${encodeURIComponent(assetId)}`)).exifInfo?.fileSizeInByte) || 0; } catch {}
+  if (assetBytes.size > 5000) assetBytes.clear();
+  assetBytes.set(assetId, { n, at: Date.now() });
+  return n;
+}
+/* the gallery page's list, with each video marked; copies, so the cached album list is left as it was */
+async function markPlaybackOnly(list, albumIds) {
+  const out = [];
+  for (const a of list) out.push(a.isImage ? a : { ...a, playbackOnly: isLargeVideo(await originalBytes(a.id, albumIds)) });
+  return out;
+}
+
 /* ------------------------------------------------------------------ session */
 function sessionFor(req, gallery) {
   const t = cookies(req)[`gs_${gallery.id}`];
@@ -1696,10 +1724,10 @@ async function galleryRoutes(req, res, gallery, rest, url) {
       list = (await allAssets(gallery)).filter(a => picked.has(a.id));
       if (gallery.sort_order === 'oldest') list.reverse();
       log(gallery, who.r, 'shared_view', null, req);
-      return json(res, 200, { setId: null, assets: list });
+      return json(res, 200, { setId: null, assets: await markPlaybackOnly(list, sets.map(s => s.album_id)) });
     }
     log(gallery, who.r, 'view', null, req);
-    return json(res, 200, { setId: set.id, assets: list });
+    return json(res, 200, { setId: set.id, assets: await markPlaybackOnly(list, [set.album_id]) });
   }
 
   if (rest === '/favourites/share' && req.method === 'POST') {
@@ -1751,6 +1779,9 @@ async function galleryRoutes(req, res, gallery, rest, url) {
     /* the full-quality file played in the browser: it is the original's bytes, so it follows
        the download rule; with downloads off the client only gets the lighter `video` stream */
     if (size === 'video-orig' && !gallery.allow_download) return json(res, 403, { error: 'download_disabled' });
+    /* a large video plays only from the lighter copy; its original is still there to download */
+    if (size === 'video-orig' && isLargeVideo(await originalBytes(img[1], setsOf(gallery).map(s => s.album_id))))
+      return json(res, 403, { error: 'playback_only' });
     /* `video` is playback, not a download: it is never gated, and a single viewing
        makes many range requests, so logging each one would bury the activity log */
     return proxyImage(req, res, img[1], size);
