@@ -6,7 +6,8 @@ import { pagesHash } from './blake3.mjs';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'application/javascript; charset=utf-8',
-                jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml' };
+                jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff',
+                json: 'application/json', xml: 'application/xml', txt: 'text/plain; charset=utf-8', ico: 'image/x-icon' };
 const BUCKET_BYTES = 40 * 1024 * 1024, BUCKET_FILES = 2000;   /* Wrangler's limits */
 
 export function createPublisher({ accountId, token, project, fetch: f = globalThis.fetch }) {
@@ -24,10 +25,10 @@ export function createPublisher({ accountId, token, project, fetch: f = globalTh
   }
   const post = body => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-  async function deploy(files, hashOf = pagesHash) {
+  async function deploy(files, hashOf = pagesHash, { branch = 'main' } = {}) {
     const list = [];
     for (const [path, buf] of files) {
-      if (path === '_headers') continue;
+      if (path === '_headers' || path === '_redirects') continue;
       list.push({ path, buf, hash: hashOf(buf, path), type: TYPES[extname(path).slice(1).toLowerCase()] || 'application/octet-stream' });
     }
     const { jwt } = await call(`${proj}/upload-token`);
@@ -53,8 +54,9 @@ export function createPublisher({ accountId, token, project, fetch: f = globalTh
 
     const form = new FormData();
     form.append('manifest', JSON.stringify(Object.fromEntries(list.map(x => ['/' + x.path, x.hash]))));
-    form.append('branch', 'main');
+    form.append('branch', branch);
     if (files.has('_headers')) form.append('_headers', new File([files.get('_headers')], '_headers'));
+    if (files.has('_redirects')) form.append('_redirects', new File([files.get('_redirects')], '_redirects'));
     const d = await call(`${proj}/deployments`, { method: 'POST', body: form });
     return { id: d.id, url: d.url };
   }

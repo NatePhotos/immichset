@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "photos": "node scripts/pull-photos.mjs",
     "test": "node --test test",
-    "publish-preview": "bash scripts/publish-preview.sh"
+    "bundle": "bash scripts/build-bundle.sh",
+    "import-to-server": "node scripts/import-to-server.mjs"
   },
   "dependencies": {
     "gsap": "3.15.0",

@@ -3,8 +3,9 @@
    Uses the panel's globals: $, api, esc, toast, chrome, listView, tog. */
 (function(){
 var K = window.AdminKit, $ = K.$, api = K.api, esc = K.esc, toast = K.toast, chrome = K.chrome, listView = K.listView, tog = K.tog;
-var W = { state:null, rev:0, screen:"galleries", gid:null, publishes:[], dirty:false, canPublish:false,
-          missing:null, liveUrl:null, queue:[], uploading:false, showVersions:false, active:false, liveDeploymentId:null };
+var W = { state:null, rev:0, screen:"new", gid:null, publishes:[], dirty:false, canPublish:false,
+          missing:null, liveUrl:null, queue:[], uploading:false, showVersions:false, active:false, liveDeploymentId:null,
+          nw:null };   /* nw: the new website's status (its editor is the Website tab; the old site has the other tabs) */
 
 var css = document.createElement("style");
 css.textContent = [
@@ -29,19 +30,40 @@ css.textContent = [
 ".wdrop{border:2px dashed var(--input-line);border-radius:10px;padding:20px;text-align:center;color:var(--muted);cursor:pointer}",
 ".wdrop.on{border-color:var(--primary);color:var(--fg)}",
 ".wver div{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.wver div span{flex:1}",
-".wthumb{width:120px;height:120px;object-fit:cover;border-radius:8px;background:var(--raised);display:block;margin-bottom:8px}"
+".wthumb{width:120px;height:120px;object-fit:cover;border-radius:8px;background:var(--raised);display:block;margin-bottom:8px}",
+"#nsframe{display:block;width:100%;height:calc(100vh - 270px);min-height:620px;border:1px solid var(--line);border-radius:10px;background:#fff}",
+".nsbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}.nsbar .hint{margin:0 auto 0 0}",
+/* full screen: the same frame, laid over the whole panel (it isn't moved, so nothing reloads and no edit is lost) */
+"#nswrap.full{position:fixed;inset:0;z-index:1000;background:var(--bg,#111)}",
+"#nswrap.full #nsframe{height:100vh;min-height:0;border:0;border-radius:0}",
+"#nsexit{display:none}#nswrap.full #nsexit{display:inline-flex;position:fixed;right:16px;bottom:16px;z-index:1001;box-shadow:0 6px 24px rgba(0,0,0,.35)}"
 ].join("\n");
 document.head.appendChild(css);
 
 /* ---------- data ---------- */
 function load(){
-  return api("/site").then(function(r){
+  return Promise.all([api("/site"), api("/newsite").catch(function(){ return { ok:false }; })]).then(function(rs){
+    var r = rs[0];
     if (!r.ok) throw new Error((r.body && r.body.error) || "Could not load the website");
     var b = r.body;
     W.state = b.state; W.rev = b.rev; W.publishes = b.publishes; W.dirty = b.dirty;
     W.canPublish = b.canPublish; W.missing = b.missing; W.liveUrl = b.liveUrl; W.liveDeploymentId = b.liveDeploymentId || null;
+    W.nw = rs[1].ok ? rs[1].body : null;
   });
 }
+/* the new website's editor runs in a frame; this asks it before anything would replace it */
+function editorDirty(){
+  var f = $("nsframe");
+  try { return !!(f && f.contentWindow && f.contentWindow.SettingsPage && f.contentWindow.SettingsPage.dirty()); } catch (e) { return false; }
+}
+function okToLeaveEditor(){ return !editorDirty() || confirm("Leave without saving your changes to the website?"); }
+/* a save in the editor only changes the banner, so the frame (and its scroll position) stays as it is */
+window.addEventListener("message", function(e){
+  if (e.origin !== location.origin || !e.data || !W.active) return;
+  if (e.data.type === "newsite-escape"){ var w = $("nswrap"); if (w && w.classList.contains("full")){ w.classList.remove("full"); document.documentElement.style.overflow = ""; try { localStorage.setItem("newsiteFull", ""); } catch (x) {} } return; }
+  if (e.data.type !== "newsite-saved") return;
+  api("/newsite").then(function(r){ if (r.ok){ W.nw = r.body; var bar = document.querySelector(".wbar"); if (bar) bar.outerHTML = statusHtml(); } });
+});
 /* every change carries the revision it was made against; a stale one means another tab won */
 function send(path, method, data){
   return api("/site" + path, { method: method, headers: { "Content-Type":"application/json", "x-site-rev": String(W.rev) },
@@ -61,7 +83,7 @@ function changed(msg){
 function settled(){ if (W.active) changed(); }
 /* the status banner under the header: warn while there is something to publish */
 function statusHtml(){
-  return W.dirty ? '<div class="wbar warn" role="status"><b>Unpublished changes</b> — publish to put them on the live site</div>'
+  return W.dirty || (W.nw && W.nw.dirty) ? '<div class="wbar warn" role="status"><b>Unpublished changes</b> — publish to put them on the live site</div>'
                  : '<div class="wbar ok" role="status">Everything is live</div>';
 }
 function gal(id){ return (W.state.galleries || []).filter(function(g){ return g.id === id; })[0]; }
@@ -163,20 +185,24 @@ function sortable(container, itemSel, onDone){
 /* ---------- shell ---------- */
 window.websiteView = function(screen, gid){
   if (window.SiteBuilder && SiteBuilder.isOpen() && SiteBuilder.leave() === false) return;
+  if (W.active && W.screen === "new" && !okToLeaveEditor()) return;
   W.active = true;
-  W.screen = screen || W.screen || "galleries"; W.gid = gid || null;
+  W.screen = screen || W.screen || "new"; W.gid = gid || null;
   wchrome();
   $("root").innerHTML = '<div class="wrap" style="padding-top:22px"><div class="spin"></div></div>';
   load().then(render, function(e){ $("root").innerHTML = '<div class="wrap"><p class="empty">'+esc(e.message)+'</p></div>'; });
 };
 /* the header: Preview, Versions and Publish are its actions; publishing that isn't set up says why */
 function wchrome(){
-  chrome({ title:"Website", section:"website", summary: W.liveUrl ? W.liveUrl.replace(/^https?:\/\//, "") : "",
+  /* with the new website live, the address shown is the site's own, not the old site's /site/ */
+  var live = W.liveUrl ? W.liveUrl.replace(/^https?:\/\//, "").replace(/\/site\/?$/, "") : "";
+  chrome({ title:"Website", section:"website", summary: live,
     actions: [
-      { label:"Preview", onClick:function(){ window.open("/admin/site-preview/", "_blank", "noopener"); } },
-      { label: W.showVersions ? "Hide versions" : "Versions", onClick:function(){ W.showVersions = !W.showVersions; render(); } },
+      { label:"Preview", onClick:function(){ window.open(W.screen === "new" ? "/admin/newsite-preview/" : "/admin/site-preview/", "_blank", "noopener"); } },
+      { label: W.showVersions ? "Hide versions" : "Versions", onClick:function(){ if (!okToLeaveEditor()) return; W.showVersions = !W.showVersions; render(); } },
       { label:"Publish", primary:true, id:"wpub", onClick:function(){
         if (!W.canPublish) return toast(W.missing || "Publishing isn’t set up on this server");
+        if (editorDirty()) return toast("Save your changes first: Publish sends what is saved");
         publish();
       } }
     ] });
@@ -185,16 +211,17 @@ function render(){
   if (!W.active) return;
   wchrome();
   if (W.screen === "style") W.screen = "pages";   /* the old Style tab: its settings are the editor's Theme now */
-  var tabs = [["galleries","Galleries"],["pages","Pages and look"]].map(function(t){
+  var tabs = [["new","Website"],["galleries","Old site · galleries"],["pages","Old site · pages and look"]].map(function(t){
     return '<button data-s="'+t[0]+'" class="'+(W.screen===t[0]?"on":"")+'">'+t[1]+'</button>'; }).join("");
   $("root").innerHTML = '<div class="wrap" style="padding-top:22px">'
     + statusHtml()
     + (W.showVersions ? versionsHtml() : "")
     + '<div class="wtabs">'+tabs+'</div><div id="wbody"></div></div>';
   Array.prototype.forEach.call(document.querySelectorAll(".wtabs button"), function(b){
-    b.onclick = function(){ W.screen = b.dataset.s; W.gid = null; render(); };
+    b.onclick = function(){ if (W.screen === "new" && !okToLeaveEditor()) return; endFull(); W.screen = b.dataset.s; W.gid = null; render(); };
   });
   wireVersions();
+  if (W.screen === "new") return newSiteScreen();
   if (W.screen === "pages") return pagesScreen();
   return W.gid ? galleryScreen(gal(W.gid)) : galleriesScreen();
 }
@@ -297,6 +324,33 @@ function galleryScreen(g){
   });
 }
 
+/* ---------- the new website ---------- */
+/* its full editor (the same settings page used on the Mac), served by the app; Save stores it, Publish above sends it */
+function newSiteScreen(){
+  if (!W.nw){ $("wbody").innerHTML = '<p class="empty">Couldn’t load the new website.</p>'; return; }
+  if (W.nw.empty){ $("wbody").innerHTML = '<p class="hint">There is no new website content on this server yet. Import it once from the Mac (prototype/scripts/import-to-server.mjs).</p>'; return; }
+  $("wbody").innerHTML = '<div class="nsbar"><p class="hint">Save keeps your changes; Publish (top right) puts them on the site.</p>'
+    + '<button class="btn sm ghost" type="button" id="nsfull">Full screen</button>'
+    + '<a class="btn sm ghost" id="nstab" href="/admin/newsite/settings/" target="_blank" rel="noopener">Open in new tab</a></div>'
+    + '<div id="nswrap"><iframe id="nsframe" title="Website settings" src="/admin/newsite/settings/"></iframe>'
+    + '<button class="btn sm" type="button" id="nsexit">Exit full screen</button></div>';
+  var full = function(on){
+    $("nswrap").classList.toggle("full", on);
+    document.documentElement.style.overflow = on ? "hidden" : "";
+    try { localStorage.setItem("newsiteFull", on ? "1" : ""); } catch (e) {}
+  };
+  $("nsfull").onclick = function(){ full(true); };
+  $("nsexit").onclick = function(){ full(false); };
+  /* the editor in a tab of its own; if both are saved, the later save is refused rather than overwriting the other */
+  $("nstab").onclick = function(e){
+    if (editorDirty() && !confirm("Your unsaved changes here stay in this window. Open the editor in a new tab anyway?")) { e.preventDefault(); }
+  };
+  var remembered = false; try { remembered = localStorage.getItem("newsiteFull") === "1"; } catch (e) {}
+  if (remembered) full(true);
+}
+/* leaving the Website tab or section always ends full screen */
+function endFull(){ var w = $("nswrap"); if (w) w.classList.remove("full"); document.documentElement.style.overflow = ""; }
+
 /* ---------- pages ---------- */
 /* the pages, header, footer, theme and wording are all edited in the full-screen page editor (builder-admin.js,
    sitewide-admin.js); the logo too, in its Theme panel */
@@ -309,5 +363,5 @@ function pagesScreen(){
 }
 
 /* one entry in the heading's section menu; leaving stops background repaints */
-K.addSection("website", "Website", K.icons.globe, function(){ websiteView("galleries"); }, function(){ if (window.SiteBuilder && SiteBuilder.leave() === false) return false; W.active = false; }, 30);
+K.addSection("website", "Website", K.icons.globe, function(){ websiteView("new"); }, function(){ if (W.active && W.screen === "new" && !okToLeaveEditor()) return false; if (window.SiteBuilder && SiteBuilder.leave() === false) return false; W.active = false; endFull(); }, 30);
 })();

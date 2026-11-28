@@ -2,9 +2,11 @@ import { defineConfig } from 'vite';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaults, mergeTheme, cssVars } from './src/tokens.js';
+import { defaults, mergeTheme } from './src/tokens.js';
 import { settingsPlugin } from './scripts/dev-settings.mjs';
-import { renderPage, pageNames, preloadTags, seoTags } from './src/pages.js';
+import { pageNames } from './src/pages.js';
+import { fillShell } from './src/shell.js';
+export { withBase } from './src/shell.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const readJson = (f, fallback) => (existsSync(resolve(root, f)) ? JSON.parse(readFileSync(resolve(root, f), 'utf8')) : fallback);
@@ -13,29 +15,15 @@ const readJson = (f, fallback) => (existsSync(resolve(root, f)) ? JSON.parse(rea
 //   SITE_ORIGIN=https://...      the address, so share previews get a full image URL
 //   SITE_NOINDEX=1               asks search engines to stay away
 //   SITE_INQUIRY_URL=/api/inquiry  the form sends there instead of opening the visitor's mail app
+//   SHELL_ONLY=1                 builds just the content-free page shell, scripts and styles (scripts/build-bundle.sh)
+const SHELL_ONLY = !!process.env.SHELL_ONLY;
 const SITE = {
   base: process.env.SITE_BASE || '/',
   origin: (process.env.SITE_ORIGIN || '').replace(/\/+$/, ''),
   noindex: !!process.env.SITE_NOINDEX,
   inquiry: process.env.SITE_INQUIRY_URL || '',
 };
-const load = () => {
-  const c = { ...readJson('content/site.json'), photos: readJson('content/photos.json', {}) };
-  if (SITE.inquiry) c.inquire = { ...c.inquire, endpoint: SITE.inquiry };
-  return c;
-};
-
-/** Root-relative links and file paths in a rendered page, moved under the base folder. Vite's own /src/ entries are left for Vite. */
-export function withBase(html, base = SITE.base, origin = SITE.origin) {
-  const pre = String(base).replace(/\/+$/, '');
-  let out = !pre ? html : html
-    .replace(/(\s(?:href|src|data-src|data-lg|poster|content)=")\/(?!\/|src\/|@)/g, `$1${pre}/`)
-    .replace(/(\ssrcset=")([^"]*)"/g, (m, a, v) => `${a}${v.replace(/(^|,\s*)\/(?!\/)/g, `$1${pre}/`)}"`)
-    .replace(/&quot;\/(photos|fonts)\//g, `&quot;${pre}/$1/`);
-  // share previews need a full address for the image
-  if (origin) out = out.replace(/(<meta (?:property="og:image"|name="twitter:image") content=")\//g, `$1${origin}/`);
-  return out;
-}
+const load = () => ({ ...readJson('content/site.json'), photos: readJson('content/photos.json', {}) });
 
 // Renders the components into each page at build/dev time, so the page is complete without JS.
 function renderPlugin() {
@@ -51,31 +39,29 @@ function renderPlugin() {
     transformIndexHtml: {
       order: 'pre',
       handler(html) {
+        // The stylesheet is linked in the head (not imported by main.js), so it is applied before the page is first drawn.
+        // Loaded by the script instead, links flash in the browser's own colours (purple when visited) on each page load.
+        const shell = html.replace('<!--tokens-->', '<!--tokens-->\n<link rel="stylesheet" href="/src/style.css">');
+        if (SHELL_ONLY) return shell; // the markers stay for the gallery app to fill
         const name = /data-page="([\w-]+)"/.exec(html)?.[1] || 'home';
-        const c = load();
-        const tokens = mergeTheme(defaults, readJson('content/theme.json', {}));
-        const seo = seoTags(name, c) + (SITE.noindex ? '\n<meta name="robots" content="noindex, nofollow">' : '')
-          + (SITE.origin ? `\n<meta property="og:url" content="${SITE.origin}${SITE.base.replace(/\/+$/, '')}/${name === 'home' ? '' : `${name}/`}">` : '');
-        return withBase(html
-          .replace('<!--seo-->', seo)
-          .replace('<!--preload-->', preloadTags(name, c))
-          // The stylesheet is linked in the head (not imported by main.js), so it is applied before the page is first drawn.
-          // Loaded by the script instead, links flash in the browser's own colours (purple when visited) on each page load.
-          .replace('<!--tokens-->', `<style id="tokens">${cssVars(tokens)}</style>\n<link rel="stylesheet" href="/src/style.css">`)
-          .replace('<!--app-->', renderPage(name, c, tokens)));
+        const theme = readJson('content/theme.json', {});
+        return fillShell(shell, name, load(), mergeTheme(defaults, theme), theme, SITE);
       },
     },
   };
 }
 
 const c = readJson('content/site.json');
-const input = Object.fromEntries(
-  pageNames(c).map((n) => [n, resolve(root, n === 'home' ? 'index.html' : `${n}/index.html`)]),
-);
+const input = SHELL_ONLY
+  ? { shell: resolve(root, 'index.html') }
+  : Object.fromEntries(pageNames(c).map((n) => [n, resolve(root, n === 'home' ? 'index.html' : `${n}/index.html`)]));
 
 export default defineConfig({
   root,
-  base: SITE.base,
+  // the bundle uses paths relative to itself, so the gallery app can serve it from any folder
+  base: SHELL_ONLY ? './' : SITE.base,
   plugins: [renderPlugin(), settingsPlugin(root)],
+  // a shell-only build copies no photos; the bundle script picks out the fonts and logo itself
+  publicDir: SHELL_ONLY ? false : 'public',
   build: { rollupOptions: { input } },
 });

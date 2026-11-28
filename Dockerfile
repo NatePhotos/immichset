@@ -20,6 +20,9 @@ COPY dropbox ./dropbox
 COPY mail ./mail
 COPY site ./site
 COPY documents ./documents
+COPY newsite ./newsite
+COPY prototype/src ./prototype/src
+COPY prototype/settings ./prototype/settings
 COPY zip ./zip
 COPY web ./web
 

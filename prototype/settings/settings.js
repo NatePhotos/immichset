@@ -1,15 +1,100 @@
 // Settings page (dev only). Plain DOM, no framework. State = the three JSON files; the Advanced group is
 // generated from the token defaults, so nothing in tokens.js is ever left out.
-import { defaults, FONTS, lighten } from '/src/tokens.js';
-import { buildSchema, EASING_PRESETS, setOverride } from '/src/theme-schema.js';
-import { addCategory, removeCategory, checkNewKey, shiftPhotoRefs, movePhotoRefs } from '/src/categories.js';
-import { pick } from '/src/html.js';
-import { ZG_OFFSTAGE } from '/src/components/story.js';
-import { planRun, rowGeometry } from '/src/run.js';
-import { PHONE_STYLES } from '/src/phone.js';
-import { FIELDS, SENT_THANKS } from '/src/components/inquire.js';
+import { defaults, FONTS, lighten, mergeTheme } from '../src/tokens.js';
+import { buildSchema, EASING_PRESETS, setOverride } from '../src/theme-schema.js';
+import { addCategory, removeCategory, checkNewKey, shiftPhotoRefs, movePhotoRefs } from '../src/categories.js';
+import { pick } from '../src/html.js';
+import { ZG_OFFSTAGE } from '../src/components/story.js';
+import { planRun, rowGeometry } from '../src/run.js';
+import { PHONE_STYLES } from '../src/phone.js';
+import { FIELDS, SENT_THANKS } from '../src/components/inquire.js';
 
 const $ = (s) => document.querySelector(s);
+
+// ---------- where this page runs ----------
+// On the Mac's dev server (/settings/) it reads and writes content/*.json through the dev endpoints. Inside the gallery
+// admin (/admin/newsite/settings/) it uses the admin API, which keeps the content in the app's database; photos show
+// through the admin preview, and adding photos (upload, pull) comes from the admin later.
+const ADMIN = location.pathname.startsWith('/admin/');
+const PREVIEW_BASE = '/admin/newsite-preview';
+let REV = 0;
+const post = (url, data) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+const slimPhotos = (photos) => Object.fromEntries(Object.entries(photos || {}).map(([k, list]) => [k, (list || []).map((p) => ({
+  src: p.src, sm: PREVIEW_BASE + (p.sm ? p.sm.src : p.src), w: p.w, h: p.h, ...(p.uploaded ? { uploaded: true } : {}) }))]));
+// In the admin the browser prepares photos (the server has no image tools): a JPEG of at most 2400px and a 720px copy.
+const toJpeg = (bmp, max, by, quality) => new Promise((resolve, reject) => {
+  const side = by === 'width' ? bmp.width : Math.max(bmp.width, bmp.height);
+  const k = Math.min(1, max / side);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make a JPEG'))), 'image/jpeg', quality);
+});
+const readPhoto = async (blob, name = '') => {
+  try { return await createImageBitmap(blob); }
+  catch { throw new Error(/\.hei[cf]$/i.test(name) || /hei[cf]/i.test(blob.type) ? 'HEIC photos only open in Safari: use Safari, or export the photo as JPEG' : 'Not a photo this browser can read'); }
+};
+const enc = encodeURIComponent;
+/** A 720px copy of a photo already on the server, made here and sent back. */
+async function makeSmall(cat, src) {
+  const bmp = await readPhoto(await (await fetch(PREVIEW_BASE + src)).blob());
+  const j = await (await fetch(`/api/admin/newsite/photo-sm?cat=${enc(cat)}&src=${enc(src)}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: await toJpeg(bmp, 720, 'width', 0.85) })).json();
+  if (j.rev) REV = j.rev;
+  if (!j.ok) throw new Error(j.error || 'Could not save the small copy');
+}
+
+const API = ADMIN ? {
+  async load() {
+    const r = await fetch('/api/admin/newsite');
+    if (!r.ok) throw new Error(`Could not load the website (${r.status})`);
+    const b = await r.json();
+    if (!b.content) throw new Error('There is no new website content on the server yet.');
+    REV = b.rev;
+    return { ...b.content, photos: slimPhotos(b.content.photos), configIsExample: false };
+  },
+  async photos() { const r = await fetch('/api/admin/newsite'); const b = await r.json(); REV = b.rev; return slimPhotos(b.content.photos); },
+  async save(body) {
+    const r = await fetch('/api/admin/newsite', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-newsite-rev': String(REV) }, body });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 409) return { ok: false, error: 'Someone else saved first. Use Revert to load their changes (yours will be lost), or copy what you need first.' };
+    if (j.ok) { REV = j.rev; try { parent.postMessage({ type: 'newsite-saved' }, location.origin); } catch {} }
+    return j;
+  },
+  async remove(cat, src) { const j = await (await post('/api/admin/newsite/photo-remove', { cat, src })).json().catch(() => ({})); if (j.rev) REV = j.rev; return j; },
+  async move(cat, from, to) { const j = await (await post('/api/admin/newsite/photo-move', { cat, from, to })).json().catch(() => ({})); if (j.rev) REV = j.rev; return j; },
+  /* one photo: the website copy and its small copy, then the original into the category's Immich album */
+  async upload(cat, f) {
+    const bmp = await readPhoto(f, f.name);
+    const r = await fetch(`/api/admin/newsite/upload?cat=${enc(cat)}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: await toJpeg(bmp, 2400, 'long', 0.86) });
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!j.ok) return j;
+    REV = j.rev;
+    await makeSmall(cat, j.src);
+    const o = await (await fetch(`/api/admin/newsite/upload-original?cat=${enc(cat)}&src=${enc(j.src)}&filename=${enc(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f })).json().catch(() => ({}));
+    return { ok: true, immich: o.ok ? 'ok' : o.error || 'not sent' };
+  },
+  async pull() {
+    const j = await (await fetch('/api/admin/newsite/pull', { method: 'POST' })).json().catch(() => ({ error: 'The pull did not answer' }));
+    if (j.rev) REV = j.rev;
+    return j;
+  },
+  pageUrl: (p) => (p === 'home' ? `${PREVIEW_BASE}/` : `${PREVIEW_BASE}/${p}/`),
+  canAddPhotos: true,
+} : {
+  async load() { const r = await fetch('/__settings'); if (!r.ok) throw new Error(`Could not load settings (${r.status})`); return r.json(); },
+  async photos() { return (await (await fetch('/__settings')).json()).photos; },
+  async save(body) { const r = await fetch('/__settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body }); return r.json(); },
+  async remove(cat, src) { return (await post('/__photo-remove', { cat, src })).json().catch(() => ({})); },
+  async move(cat, from, to) { return (await post('/__photo-move', { cat, from, to })).json().catch(() => ({})); },
+  async upload(cat, f) {
+    const r = await fetch(`/__upload?cat=${encodeURIComponent(cat)}`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
+    return r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  },
+  async pull() { const j = await (await fetch('/__pull', { method: 'POST' })).json(); return { ...j, text: j.output }; },
+  pageUrl: (p) => (p === 'home' ? '/' : `/${p}/`),
+  canAddPhotos: true,
+};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const SCHEMA = buildSchema(defaults);
 const BY = new Map(SCHEMA.map((s) => [s.path, s]));
@@ -113,7 +198,7 @@ function linkList(list, noun, max = 12) {
   return a.map((l, i) => card(`${noun} ${i + 1}`, `${text('Label', `${list}.${i}.label`)}${text('Link', `${list}.${i}.href`, { help: 'A site path like /about/, or a full https:// address.' })}`, `${move(list, i, a.length)}${remove(list, i)}`)).join('') + (a.length < max ? btn(`Add ${noun.toLowerCase()}`, `data-act="listadd" data-list="${list}"`) : '');
 }
 
-const uploader = (key) => `<span class="upwrap"><label class="upload"><span class="small-btn">Upload photos to ${esc(key)}…</span><input type="file" accept="image/*,.heic,.heif" multiple data-upload="${esc(key)}"></label><span class="upmsg" aria-live="polite"></span></span>`;
+const uploader = (key) => !API.canAddPhotos ? '' : `<span class="upwrap"><label class="upload"><span class="small-btn">Upload photos to ${esc(key)}…</span><input type="file" accept="image/*,.heic,.heif" multiple data-upload="${esc(key)}"></label><span class="upmsg" aria-live="polite"></span></span>`;
 function picker(path, key, selected, { multi = false } = {}) {
   const list = S.photos[key] || [];
   if (!list.length) return `<p class="note">No photos for “${esc(key)}” yet. Upload some or pull an album under Photos.</p>${uploader(key)}`;
@@ -124,6 +209,8 @@ function picker(path, key, selected, { multi = false } = {}) {
   }).join('')}</div>${uploader(key)}`;
 }
 // ---------- arranging photos by hand ----------
+/** Row layouts with the design being edited applied (Advanced can change their shapes). */
+const runsNow = () => mergeTheme(defaults, S.theme).runs;
 // Plain names for the row layouts, grouped by the kind of photos they hold. Layouts added in tokens.js without a
 // name here still appear, under "Other".
 const LAYOUT_NAMES = {
@@ -152,7 +239,7 @@ const thumb = (key, n) => { const p = Number.isInteger(n) ? (S.photos[key] || []
 /** The photo numbers the page shows now for a chapter when it is automatic. */
 function autoPlan(ch, index) {
   const all = S.photos[ch.photos.from] || [];
-  const rows = planRun(pick({ photos: S.photos }, ch.photos), { rows: ch.rows, offset: index, layouts: ch.layout });
+  const rows = planRun(pick({ photos: S.photos }, ch.photos), { rows: ch.rows, offset: index, layouts: ch.layout }, runsNow());
   return rows.map((r) => ({ layout: r.layout, photos: r.items.map((p) => all.indexOf(p)).map((n) => (n < 0 ? null : n)) }));
 }
 function strip(pi, ci, key) {
@@ -175,7 +262,7 @@ function rowEditor(pi, ci) {
   }
   const n = ch.plan.length;
   const rows = ch.plan.map((r, ri) => {
-    const g = rowGeometry(r.layout);
+    const g = rowGeometry(r.layout, runsNow().layouts);
     const frames = g.frames.map((f, k) => `<button type="button" class="slot${isSlot({ pi, ci, kind: 'row', r: ri, k }) ? ' on' : ''}" style="left:${f.l}%;top:${f.t}%;width:${f.w}%;aspect-ratio:${f.ar}" data-act="slot" data-pi="${pi}" data-ci="${ci}" data-kind="row" data-r="${ri}" data-k="${k}" title="${f.kind === 'p' ? 'Portrait' : 'Landscape'} frame">${thumb(key, r.photos[k])}</button>`).join('');
     return `<div class="prow"><div class="prow-head"><span class="lbl">Row ${ri + 1}</span><select data-path="site.pages.${pi}.chapters.${ci}.plan.${ri}.layout" aria-label="Row ${ri + 1} layout">${layoutOptions(r.layout)}</select><span class="row">${ri > 0 ? btn('Up', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="-1"`) : ''}${ri < n - 1 ? btn('Down', `data-act="rowmove" data-pi="${pi}" data-ci="${ci}" data-r="${ri}" data-dir="1"`) : ''}${btn('Remove', `data-act="rowdel" data-pi="${pi}" data-ci="${ci}" data-r="${ri}"`)}</span></div><div class="pgeo" style="aspect-ratio:${g.aspect}">${frames}</div>${phoneSelect(pi, ci, ri, r)}</div>`;
   }).join('');
@@ -375,7 +462,7 @@ function albums() {
     `${num('Max photos per category', 'config.max', { min: 1, max: 30, help: 'Pulled from Immich. Uploads don’t count toward this.' })}` +
     photoKeys().map((k) => card(named(k), `${inConfig.has(k) ? `${text('Immich album id', `config.categories.${k}.album`)}${text('Album name', `config.categories.${k}.name`)}` : ''}${library(k)}`)).join('') +
     orphanKeys().map((k) => card(`${k} (category removed)`, `<p class="note">These photos belong to a category that no longer exists, so nothing on the site uses them.</p>${btn(`Remove all ${S.photos[k].length} photos`, `data-act="orphandel" data-key="${esc(k)}"`)}${library(k, { orphan: true })}`)).join('') +
-    `<div class="row">${btn('Pull photos again', 'data-act="pull"')}</div><pre id="pullout" aria-live="polite" hidden></pre>`;
+    (API.canAddPhotos ? `<div class="row">${btn('Pull photos again', 'data-act="pull"')}</div><pre id="pullout" aria-live="polite" hidden></pre>` : '<p class="note">Adding photos (pulling albums, uploading) comes to the admin soon. Reorder and remove work here now.</p>');
 }
 function advanced() {
   const groups = [...new Set(SCHEMA.map((s) => s.group))];
@@ -563,7 +650,7 @@ const ACT = {
       SLOT = k < 12 ? { ...SLOT, k } : null;
     } else {
       const row = ch.plan[SLOT.r];
-      const frames = rowGeometry(row.layout).frames.length;
+      const frames = rowGeometry(row.layout, runsNow().layouts).frames.length;
       while (row.photos.length < SLOT.k) row.photos.push(null);
       row.photos[SLOT.k] = v;
       // move on to the next place, so a whole run can be filled photo after photo
@@ -628,16 +715,14 @@ $('#groups').addEventListener('click', async (e) => {
 });
 
 async function refreshPhotos() {
-  const fresh = await (await fetch('/__settings')).json();
-  S.photos = fresh.photos;
+  S.photos = await API.photos();
   render();
 }
 async function photoDel({ key, src, i }) {
   const p = (S.photos[key] || [])[i] || {};
   const what = p.uploaded ? 'This deletes the uploaded file.' : 'It is removed from this site only (it stays in Immich) and future pulls will skip it.';
   if (!confirm(`Remove photo ${i + 1} from “${key}”?\n\n${what} Anything that showed a later photo keeps showing the same one.`)) return;
-  const r = await fetch('/__photo-remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: key, src }) });
-  const j = await r.json().catch(() => ({}));
+  const j = await API.remove(key, src);
   if (!j.ok) return status(j.error || 'Could not remove that photo.', 'bad');
   // The server already updated the files on disk; make the same change here and in the saved snapshot,
   // so unsaved edits stay unsaved and nothing else looks changed.
@@ -657,15 +742,13 @@ async function orphanDel(key, b) {
   b.disabled = true;
   let failed = 0;
   for (const p of [...list].reverse()) {
-    const r = await fetch('/__photo-remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: key, src: p.src }) });
-    if (!(await r.json().catch(() => ({}))).ok) failed++;
+    if (!(await API.remove(key, p.src)).ok) failed++;
   }
   await refreshPhotos();
   status(failed ? `${failed} could not be removed.` : `Removed the photos left from “${key}”.`, failed ? 'bad' : 'good');
 }
 async function photoMove(key, from, to) {
-  const r = await fetch('/__photo-move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: key, from, to }) });
-  const j = await r.json().catch(() => ({}));
+  const j = await API.move(key, from, to);
   if (!j.ok) return status(j.error || 'Could not move that photo.', 'bad');
   const o = JSON.parse(orig);
   for (const st of [S, o]) movePhotoRefs(st.site, key, from, to);
@@ -696,35 +779,57 @@ $('#groups').addEventListener('change', async (e) => {
   const files = [...input.files];
   const n0 = [...document.querySelectorAll('input[data-upload]')].indexOf(input);
   const msg = () => document.querySelectorAll('input[data-upload]')[n0]?.closest('.upwrap').querySelector('.upmsg');
-  const bad = [];
+  const bad = [], notImmich = [];
   input.disabled = true;
   for (const [n, f] of files.entries()) {
     if (msg()) msg().textContent = `Uploading ${n + 1} of ${files.length}…`;
     try {
-      const r = await fetch(`/__upload?cat=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
-      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+      const j = await API.upload(key, f);
       if (!j.ok) bad.push(`${f.name}: ${j.error}`);
+      else if (j.immich && j.immich !== 'ok') notImmich.push(`${f.name}: ${j.immich}`);
     } catch (x) { bad.push(`${f.name}: ${x.message || x}`); }
   }
   await refreshPhotos();
   const done = files.length - bad.length;
-  if (msg()) msg().textContent = `${done} of ${files.length} uploaded.${bad.length ? ' ' + bad.join(' ') : ''}`;
+  if (msg()) msg().textContent = `${done} of ${files.length} uploaded.${bad.length ? ' ' + bad.join(' ') : ''}${notImmich.length ? ` Not added to Immich: ${notImmich.join(' ')}` : ''}`;
   status(bad.length ? `Some uploads failed (${bad.length}).` : `${done} photo${done === 1 ? '' : 's'} added to “${key}”.`, bad.length ? 'bad' : 'good');
 });
 
 async function pull(b) {
+  // in the admin a pull can remove photos that left an album and move the picks that pointed at them, so it starts
+  // from saved content and reloads everything afterwards
+  if (ADMIN && dirty()) return status('Save your changes first, then pull.', 'bad');
   const out = $('#pullout');
   out.hidden = false;
   out.textContent = 'Pulling photos… this can take a minute.';
   b.disabled = true;
   try {
-    const r = await fetch('/__pull', { method: 'POST' });
-    const j = await r.json();
-    const msg = (j.ok ? 'Done.\n' : 'Failed.\n') + (j.output || j.error || '');
-    if (j.ok) await refreshPhotos();
-    const o2 = $('#pullout'); o2.hidden = false; o2.textContent = msg;
+    const j = await API.pull();
+    const report = j.report ? Object.entries(j.report).map(([k, r]) => `${k}: ${r.added} added, ${r.removed} removed, ${r.total} in all`).join('\n') : '';
+    const msg = (j.ok ? 'Done.\n' : 'Failed.\n') + (j.text || report || j.error || '') + (j.failed && j.failed.length ? `\nCould not fetch: ${j.failed.join(', ')}` : '');
+    if (j.ok) {
+      if (ADMIN) { await load(); render(); fillPages(); $('#frame').contentWindow.location.reload(); fillSmall(); }
+      else await refreshPhotos();
+    }
+    const o2 = $('#pullout'); if (o2) { o2.hidden = false; o2.textContent = msg; }
   } catch (x) { out.textContent = String(x); }
-  b.disabled = false;
+  if (b.isConnected) b.disabled = false;
+}
+
+/* the admin: album photos pulled on the server have no 720px copy yet; make them here, a few at a time */
+let filling = false;
+async function fillSmall() {
+  if (!ADMIN || filling) return;
+  filling = true;
+  try {
+    const { missing = [] } = await (await fetch('/api/admin/newsite/missing-small')).json();
+    let done = 0, failed = 0;
+    for (const { cat, src } of missing) {
+      status(`Making small copies of new photos: ${done + 1} of ${missing.length}…`);
+      try { await makeSmall(cat, src); done++; } catch { failed++; }
+    }
+    if (missing.length) { status(failed ? `${done} small copies made, ${failed} failed (they show full size for now).` : `${done} small copies made.`, failed ? 'bad' : 'good'); S.photos = await API.photos(); render(); }
+  } finally { filling = false; }
 }
 
 // ---------- load / save / status ----------
@@ -738,9 +843,7 @@ function mark() {
 }
 function status(msg, cls = '') { const s = $('#status'); s.textContent = msg; s.className = cls; }
 async function load() {
-  const r = await fetch('/__settings');
-  if (!r.ok) throw new Error(`Could not load settings (${r.status})`);
-  S = await r.json();
+  S = await API.load();
   S.theme = S.theme && typeof S.theme === 'object' ? S.theme : {};
   S.theme.overrides ??= {};
   S.theme.intensity ??= 'normal';
@@ -786,8 +889,8 @@ async function save() {
   cleanSite();
   status('Saving…');
   const body = JSON.stringify({ site: S.site, theme: S.theme, config: S.config });
-  let r; let j;
-  try { r = await fetch('/__settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body }); j = await r.json(); } catch (x) { return status(String(x), 'bad'); }
+  let j;
+  try { j = await API.save(body); } catch (x) { return status(String(x), 'bad'); }
   if (j.ok) {
     orig = snap(); mark(); showErrors({});
     const p = j.pages || {};
@@ -803,8 +906,9 @@ async function save() {
 $('#save').addEventListener('click', save);
 document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
 addEventListener('beforeunload', (e) => { if (S && dirty()) { e.preventDefault(); e.returnValue = ''; } });
-$('#revert').addEventListener('click', async () => { await load(); render(); mark(); status('Reverted to what is on disk.', 'good'); $('#frame').contentWindow.location.reload(); });
+$('#revert').addEventListener('click', async () => { await load(); render(); mark(); status(ADMIN ? 'Reverted to what is saved.' : 'Reverted to what is on disk.', 'good'); $('#frame').contentWindow.location.reload(); });
 $('#download').addEventListener('click', () => {
+  if (ADMIN) { location.href = '/api/admin/newsite/export'; return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({ site: S.site, theme: S.theme, config: S.config }, null, 2)], { type: 'application/json' }));
   a.download = 'natephotos-settings.json';
@@ -813,7 +917,7 @@ $('#download').addEventListener('click', () => {
 });
 
 // ---------- preview ----------
-const pageUrl = (p) => (p === 'home' ? '/' : `/${p}/`);
+const pageUrl = API.pageUrl;
 function fillPages() {
   const sel = $('#page');
   const keep = sel.value || store.get('settings.page', 'home');
@@ -831,4 +935,33 @@ setPhone(store.get('settings.phone', false));
 // This page must not reload when the site files change (it would lose unsaved edits).
 if (import.meta.hot) import.meta.hot.on('vite:beforeFullReload', () => { throw new Error('settings page stays put'); });
 
-load().then(() => { render(); fillPages(); $('#frame').src = pageUrl($('#page').value); mark(); }).catch((e) => status(String(e.message || e), 'bad'));
+// The admin asks this before switching away, so unsaved edits are never lost silently.
+window.SettingsPage = { dirty: () => !!S && dirty(), save };
+if (ADMIN) {
+  const framed = window.top !== window;
+  const note = document.querySelector('.bar .note');
+  if (note) note.textContent = framed ? 'Saved on the server. Publish from the Website page to put changes on natephotos.com.'
+    : 'Saved on the server. Publish puts saved changes on natephotos.com.';
+  // Escape leaves the admin's full screen view
+  if (framed) document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { try { parent.postMessage({ type: 'newsite-escape' }, location.origin); } catch {} } });
+  // open in a tab of its own, the editor has no admin header around it, so it gets its own Publish
+  const pub = $('#publish');
+  if (!framed && pub) {
+    pub.hidden = false;
+    pub.addEventListener('click', async () => {
+      if (dirty()) return status('Save your changes first: Publish sends what is saved.', 'bad');
+      pub.disabled = true;
+      pub.textContent = 'Publishing…';
+      status('Publishing… this takes a minute.');
+      try {
+        const r = await fetch('/api/admin/site/publish', { method: 'POST' });
+        const j = await r.json().catch(() => ({}));
+        status(r.ok ? 'Published. Live on natephotos.com in about a minute.' : `Not published: ${j.error || r.status}`, r.ok ? 'good' : 'bad');
+      } catch (x) { status(`Not published: ${x.message || x}`, 'bad'); }
+      pub.disabled = false;
+      pub.textContent = 'Publish';
+    });
+  }
+}
+
+load().then(() => { render(); fillPages(); fillSmall(); $('#frame').src = pageUrl($('#page').value); mark(); }).catch((e) => status(String(e.message || e), 'bad'));

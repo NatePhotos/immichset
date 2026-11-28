@@ -96,6 +96,7 @@ services:
       CF_ACCOUNT_ID: ""
       CF_PAGES_TOKEN: ""
       CF_PAGES_PROJECT: ""           # the Pages project name, e.g. my-portfolio
+      MAIN_SITE: ""                  # on: also publish the new site from web/main-site at the root; this site moves to /site
       SITE_URL: ""                   # https://example.com - for links and the uptime check
 
       # --- downloads ---

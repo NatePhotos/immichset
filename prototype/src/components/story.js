@@ -58,7 +58,7 @@ function zgrid(c, ch, page, first) {
 }
 
 function row(c, layout, items, first, phone) {
-  const g = rowGeometry(layout);
+  const g = rowGeometry(layout, c.__tokens ? c.__tokens.runs.layouts : undefined);
   const frames = g.frames
     .map((f, i) => {
       const p = items[i];
@@ -87,7 +87,7 @@ function chapterNumber(c, page, index) {
 function chapter(c, ch, page, first, index) {
   const pool = pick(c, ch.photos);
   const all = (c.photos && ch.photos && c.photos[ch.photos.from]) || [];
-  const rows = planRun(pool, { rows: ch.rows, offset: index, layouts: ch.layout, hand: ch.plan, all });
+  const rows = planRun(pool, { rows: ch.rows, offset: index, layouts: ch.layout, hand: ch.plan, all }, c.__tokens ? c.__tokens.runs : undefined);
   // Photos only: no title or text on the page (the heading stays for screen readers).
   const intro = page && page.photosOnly
     ? `<h2 class="vh">${esc(ch.name)}</h2>`

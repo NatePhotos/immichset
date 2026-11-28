@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <!--seo-->
-<link rel="stylesheet" href="/settings/settings.css">
+<link rel="stylesheet" href="settings.css">
 </head>
 <body>
 <div class="app">
@@ -17,6 +17,7 @@
         <button type="button" id="save" class="primary">Save</button>
         <button type="button" id="revert">Revert</button>
         <button type="button" id="download">Download JSON</button>
+        <button type="button" id="publish" hidden>Publish</button>
       </div>
       <p id="status" role="status" aria-live="polite"></p>
       <span id="dirty" class="dirty" hidden>Unsaved changes</span>
@@ -29,6 +30,6 @@
     <iframe id="frame" title="Site preview"></iframe>
   </section>
 </div>
-<script type="module" src="/settings/settings.js"></script>
+<script type="module" src="settings.js"></script>
 </body>
 </html>

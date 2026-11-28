@@ -228,15 +228,23 @@ export function mergeTheme(base, theme) {
   return t;
 }
 
-let theme;
-let g = null;
-try {
-  // Vite rewrites this call at build time; in plain Node it throws and we read the file instead.
-  g = import.meta.glob('../content/theme.json', { eager: true, import: 'default' });
-} catch {
-  g = null;
+/**
+ * The saved design is never built into the script bundle, so one bundle works with any design. Each page carries it
+ * as <script type="application/json" id="theme"> (see themeTag in shell.js) and the browser reads it from there. In
+ * Node (tests, the dev server's page rendering) it is read from content/theme.json when that file exists; the gallery
+ * app passes its own saved design to the render functions instead.
+ */
+export function readPageTheme(doc) {
+  try {
+    const el = doc && doc.getElementById('theme');
+    return el ? JSON.parse(el.textContent) : undefined;
+  } catch {
+    return undefined;
+  }
 }
-if (g) theme = Object.values(g)[0];
+
+let theme;
+if (typeof document !== 'undefined') theme = readPageTheme(document);
 else if (typeof process !== 'undefined' && process.versions && process.versions.node) {
   try {
     const mod = 'node:fs';

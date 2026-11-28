@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "prototype",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "prototype", "run", "dev", "--", "--port", "5173", "--strictPort", "--host"],
+      "port": 5173
+    }
+  ]
+}

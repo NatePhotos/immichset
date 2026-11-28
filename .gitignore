@@ -25,3 +25,4 @@ prototype/dist/
 prototype/node_modules/
 prototype/content/photos.config.json
 prototype/dist-preview/
+prototype/dist-main/

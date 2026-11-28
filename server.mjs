@@ -19,6 +19,7 @@ import { join, extname, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createSite } from './site/routes.mjs';
 import { createDocuments } from './documents/routes.mjs';
+import { createNewSite, PREVIEW as NEWSITE_PREVIEW, EDITOR as NEWSITE_EDITOR } from './newsite/routes.mjs';
 import { DEFAULT_DESIGN, RANGES, ENUMS, FONTS, THEMES, COVER_LAYOUTS, COLOR_PRESETS, TYPE_PRESETS, normaliseDesign, effectiveDesign, isDefaultDesign, designCss, fontLink, fontHref, designWarnings, serializeDesignFile, parseDesignFile } from './design/design.mjs';
 import { overview } from './admin/overview.mjs';
 import { createZipWriter } from './zip/writer.mjs';
@@ -889,6 +890,7 @@ function runBackup(force = false) {
     const cov = backupCovers(); backupMailImages();
     const siteCopy = site.backup(CFG.backupDir);
     documents.backup(CFG.backupDir);
+    newsite.backup(CFG.backupDir);
     const size = statSync(final).size;
     console.log(`backup written: ${final} (${(size / 1024).toFixed(0)} KB)`
       + (cov ? `, covers ${cov.held} held${cov.copied ? ` (+${cov.copied})` : ''}${cov.pruned ? ` -${cov.pruned}` : ''}` : '')
@@ -1150,16 +1152,19 @@ const albumSizes = new Map();
 async function albumSizeMap(albumId) {
   const c = albumSizes.get(albumId);
   if (c && Date.now() - c.at < 600_000) return c.sizes;
-  const sizes = new Map();
+  const sizes = new Map(), names = new Map();
   for (let page = 1; page; ) {
     const r = await immichJson('/api/search/metadata', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ albumIds: [albumId], withExif: true, size: 1000, page }),
     });
-    for (const x of r.assets?.items || []) sizes.set(x.id, Number(x.exifInfo?.fileSizeInByte) || 0);
+    for (const x of r.assets?.items || []) {
+      sizes.set(x.id, Number(x.exifInfo?.fileSizeInByte) || 0);
+      names.set(x.id, String(x.originalFileName || ''));
+    }
     page = r.assets?.nextPage ? Number(r.assets.nextPage) : 0;
   }
-  albumSizes.set(albumId, { sizes, at: Date.now() });
+  albumSizes.set(albumId, { sizes, names, at: Date.now() });
   return sizes;
 }
 /* A photo that sits in two galleries is one file on disk, so the total counts it once. */
@@ -1257,9 +1262,33 @@ async function servePreview(req, res, path) {
 
 /* The website's inquiry form: checked, rate limited per address, then emailed to the owner through Resend with
    the visitor as the reply-to. Nothing is stored. A filled-in honeypot gets a quiet "ok" and no email. */
+function siteOrigin(req) {
+  const o = req.headers.origin;
+  if (!o || !CFG.siteUrl) return null;
+  /* the site's address with or without www, since both serve it */
+  try {
+    const a = new URL(o), b = new URL(CFG.siteUrl), bare = h => h.replace(/^www\./, '');
+    return a.protocol === b.protocol && !a.port && bare(a.hostname) === bare(b.hostname) ? a.origin : null;
+  } catch { return null; }
+}
 async function inquiryRoute(req, res) {
+  /* the public website lives on another address, so its form posts here across origins; only that one origin is let in */
+  const cors = siteOrigin(req);
+  if (cors) {
+    const _wh = res.writeHead.bind(res);
+    res.writeHead = (code, ...rest) => {
+      const h = rest.find(x => x && typeof x === 'object' && !Array.isArray(x));
+      const extra = { 'access-control-allow-origin': cors, vary: 'origin' };
+      if (h) Object.assign(h, extra, h); else rest.push(extra);
+      return _wh(code, ...rest);
+    };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600' });
+      return res.end();
+    }
+  }
   if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
-  if (!originOk(req)) return json(res, 403, { error: 'forbidden' });
+  if (!cors && !originOk(req)) return json(res, 403, { error: 'forbidden' });
   if (tooManyAttempts(`inq:${clientIp(req)}`, 6)) return json(res, 429, { error: 'Too many messages from here. Please try again later, or email directly.' });
   if (!mailReady() || !CFG.adminEmail) return json(res, 503, { error: 'The form is not available right now. Please email directly.' });
   let body;
@@ -1337,7 +1366,18 @@ async function serveGalleryPage(res, gallery) {
 }
 
 /* the public website editor: its own tables, files and routes, see site/ */
-const site = createSite({ db, cfg: CFG, json, readJson, adminOk, immich, canUpload, tellAdmin });
+const site = createSite({ db, cfg: CFG, json, readJson, adminOk, immich, canUpload, tellAdmin,
+  /* with MAIN_SITE on, Publish sends the new website too, rendered here from its saved content */
+  mainFiles: () => newsite.files({ origin: CFG.siteUrl, inquiry: CFG.publicUrl ? `${String(CFG.publicUrl).replace(/\/+$/, '')}/api/inquiry` : '' }),
+  mainPublished: id => newsite.markPublished(id),
+  mainRestored: id => newsite.restoreVersion(id) });
+/* the new website: its content, photos and draft preview (the old site above stays under /site/) */
+const newsite = createNewSite({ db, cfg: CFG, json, readJson, adminOk, originOk, albumAssets, immich, canUpload, immichImage: async id => {
+  const r = await immich(`/api/assets/${id}/thumbnail?size=preview`);
+  if (!r.ok) return null;
+  const b = Buffer.from(await r.arrayBuffer());
+  return b[0] === 0xff && b[1] === 0xd8 ? b : null;    /* the preview pages expect JPEG */
+} });
 const documents = createDocuments({ db, cfg: CFG, json, readJson, adminOk, originOk, mailReady, sessionOnly, sendMail: resendSend });
 
 const server = createServer(async (req, res) => {
@@ -1358,7 +1398,8 @@ const server = createServer(async (req, res) => {
 
     /* ---- the website's inquiry form, and a preview build of the website shared by link ---- */
     if (path === '/api/inquiry') return inquiryRoute(req, res);
-    if (path === '/preview' || path.startsWith('/preview/')) return servePreview(req, res, path);
+    /* the share link shows the saved draft; the copy built on the Mac (web/preview) only until there is content here */
+    if (path === '/preview' || path.startsWith('/preview/')) return newsite.status().empty ? servePreview(req, res, path) : newsite.share(req, res, path);
 
     /* ---- admin (token in header) ---- */
     if (path === '/api/admin/login' && req.method === 'POST') {
@@ -1423,6 +1464,8 @@ const server = createServer(async (req, res) => {
     if (path.startsWith('/admin/site-preview/')) return await site.preview(req, res, path);
     if (/^\/admin\/documents\/\d+\/print\/?$/.test(path)) return documents.printPage(req, res, path);
     { const dp = path.match(/^\/admin\/design-preview\/(site|\d{1,9})\/?$/); if (dp) return await serveDesignPreview(req, res, dp[1]); }
+    if (path === NEWSITE_PREVIEW || path.startsWith(NEWSITE_PREVIEW + '/')) return await newsite.preview(req, res, path);
+    if (path.startsWith(NEWSITE_EDITOR + '/settings') || path.startsWith(NEWSITE_EDITOR + '/src/')) return newsite.editor(req, res, path);
     if (path === '/admin' || path.startsWith('/admin/')) return await serveStatic(res, 'admin.html');
 
     /* ---- public gallery api: /api/g/<slug>/... ---- */
@@ -2403,6 +2446,7 @@ function gallDto(g) {
 async function adminRoutes(req, res, path, url) {
   if (path === '/api/admin/site' || path.startsWith('/api/admin/site/')) return site.admin(req, res, path, url);
   if (path === '/api/admin/documents' || path.startsWith('/api/admin/documents/')) return documents.admin(req, res, path, url);
+  if (path === '/api/admin/newsite' || path.startsWith('/api/admin/newsite/')) return newsite.admin(req, res, path, url);
   if (path === '/api/admin/overview' && req.method === 'GET') {
     /* the getting-started list is only for installs made through the setup page, and only until it is dismissed */
     let getting = null;
@@ -2713,6 +2757,12 @@ async function adminRoutes(req, res, path, url) {
   if (am) {
     const list = await albumAssets(am[1], { fresh: true });
     if (url.searchParams.get('sort') === 'oldest') list.reverse();
+    /* file names and sizes, so the admin can sort its own view; a photo added since the cache was made refreshes it */
+    try {
+      let c = albumSizes.get(am[1]);
+      if (!c || list.some(a => !c.names.has(a.id))) { albumSizes.delete(am[1]); await albumSizeMap(am[1]); c = albumSizes.get(am[1]); }
+      for (const a of list) { a.name = c.names.get(a.id) || ''; a.size = c.sizes.get(a.id) || 0; }
+    } catch (e) { console.error('admin sort details failed', e.message); }
     return json(res, 200, { assets: list });
   }
 

@@ -6,7 +6,7 @@ import { join, extname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createStore, StaleError, InputError, FONTS, DEFAULT_STYLE } from './store.mjs';
 import { build } from './build.mjs';
-import { migratePages, resolvePages, cleanPages } from './pages.mjs';
+import { migratePages, resolvePages, cleanPages, isShownPage, pageHref } from './pages.mjs';
 import { listBlockTypes, STYLE_SCHEMA, MOTION_SCHEMA, STYLE_DEFAULTS, MOTION_DEFAULTS } from './blocks/registry.mjs';
 import { migrateSite, cleanSite } from './sitewide.mjs';
 import { listElementTypes, ELEMENT_MOTION_SCHEMA, ELEMENT_MOTION_DEFAULTS, ELEMENT_VISIBLE,
@@ -14,6 +14,7 @@ import { listElementTypes, ELEMENT_MOTION_SCHEMA, ELEMENT_MOTION_DEFAULTS, ELEME
 import { THEME_SCHEMA } from './theme.mjs';
 import { WORDING_SCHEMA } from './wording.mjs';
 import { createPublisher } from './publish.mjs';
+import { combine } from './combine.mjs';
 import { createWatcher } from './watch.mjs';
 import { pagesHash } from './blake3.mjs';
 
@@ -30,9 +31,11 @@ const isSafeSvg = b => { const t = b.toString('utf8');
   return /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) && !SVG_BAD.some(re => re.test(t)); };
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const FRESH_MS = 10 * 60_000;
+
 const PAGES_MAX = 2 * 1024 * 1024;     /* a whole site's pages, header, footer, theme and wording in one save; larger is refused */
 
-export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload, tellAdmin, fetch: f = globalThis.fetch }) {
+export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload, tellAdmin, fetch: f = globalThis.fetch,
+                             mainFiles = null, mainPublished = null, mainRestored = null }) {
   const dir = join(cfg.dataDir, 'site');
   for (const d of ['img', 'originals']) mkdirSync(join(dir, d), { recursive: true });
   const store = createStore(db);
@@ -97,9 +100,10 @@ export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload
   /* ---- publish ---- */
   const hashCache = new Map();          /* image files never change under the same name */
   const hashOf = (buf, path) => {
-    if (!path.startsWith('img/')) return pagesHash(buf, path);
-    if (!hashCache.has(path)) hashCache.set(path, pagesHash(buf, path));
-    return hashCache.get(path);
+    if (!/^(site\/)?img\/|^photos\//.test(path)) return pagesHash(buf, path);
+    const key = `${path}:${buf.length}`;          /* a photo that is fetched again with different bytes is hashed again */
+    if (!hashCache.has(key)) hashCache.set(key, pagesHash(buf, path));
+    return hashCache.get(key);
   };
   const fresh = f => { try { return Date.now() - statSync(f).mtimeMs < FRESH_MS; } catch { return true; } };
   function prune() {
@@ -124,14 +128,28 @@ export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload
     const snap = store.snapshot();      /* what is being published, captured before any await */
     try {
       if (cfg.allowTestHooks && store.meta('_test_fail_deploy')) { store.setMeta('_test_fail_deploy', null); throw new Error('test failure'); }
-      const { files, images } = build(store.getState(), { base: '/', siteUrl: cfg.siteUrl });
+      const st = store.getState();
+      const main = !!cfg.mainSite;       /* the new site at the root, this one under /site/ */
+      const siteUrl = main ? String(cfg.siteUrl || '').replace(/\/+$/, '') + '/site' : cfg.siteUrl;
+      const { files, images } = build(st, { base: main ? '/site/' : '/', siteUrl });
       const out = new Map();
       for (const [p, body] of files) out.set(p, Buffer.from(body));
       for (const [p, rel] of images) out.set(p, await readFile(join(dir, rel)));
-      const d = await publisher.deploy(out, hashOf);
+      let deployFiles = out;
+      if (main) {
+        const galById = new Map(st.galleries.map(g => [g.id, g]));
+        const oldPages = resolvePages(st.pages ?? migratePages(st.settings, st.galleries), st.galleries)
+          .filter(p => isShownPage(p, galById)).map(p => pageHref(p, '/'));
+        /* the new website, rendered by the app from its saved content */
+        const newFiles = mainFiles ? await mainFiles() : null;
+        if (!newFiles) throw new InputError('There is no new website content on this server yet, so it cannot be published at the address root.');
+        deployFiles = combine({ oldFiles: out, oldPages, newFiles });
+      }
+      const d = await publisher.deploy(deployFiles, hashOf);
       store.recordPublish({ status: 'ok', deploymentId: d.id, rev, snapshot: snap });
       store.setMeta('publishedRev', rev);
       store.setMeta('liveDeploymentId', d.id);
+      if (main && mainPublished) mainPublished(d.id);
       prune();
       await watcher.resolve('publish', 'Website publishing works again', ['Your last publish went through.']);
       return d;
@@ -159,6 +177,7 @@ export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload
       throw e;
     } finally { busy = null; }
     store.restoreSnapshot(row.snapshot);
+    if (mainRestored) mainRestored(row.deploymentId);    /* the new website's content from that version, when there is a copy */
     const logo = store.getState().settings.style.logo;
     if (logo && !existsSync(join(dir, logo))) store.patchSettings(null, { style: { logo: null } });
     store.setMeta('publishedRev', store.rev());
@@ -245,7 +264,7 @@ export function createSite({ db, cfg, json, readJson, adminOk, immich, canUpload
         canPublish: publisher.ready,
         missing: publisher.ready ? null : 'Publishing is not set up yet: add CF_ACCOUNT_ID, CF_PAGES_TOKEN and CF_PAGES_PROJECT to galleryapp.',
         liveDeploymentId: store.meta('liveDeploymentId'),
-        fonts: FONTS, defaults: DEFAULT_STYLE, liveUrl: cfg.siteUrl || null, publishing: busy === 'publish',
+        fonts: FONTS, defaults: DEFAULT_STYLE, liveUrl: cfg.siteUrl ? (cfg.mainSite ? cfg.siteUrl.replace(/\/+$/, '') + '/site/' : cfg.siteUrl) : null, publishing: busy === 'publish',
         pages: pagesOf(st), pagesRev: store.pagesRev(), pagesSaved: st.pages != null,
         site: siteOf(st), siteSaved: st.site != null,
       });

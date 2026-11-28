@@ -3,19 +3,8 @@ import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-/** Reads width/height from a JPEG's SOF marker. */
-export function jpegSize(buf) {
-  let i = 2;
-  while (i < buf.length) {
-    if (buf[i] !== 0xff) { i++; continue; }
-    const m = buf[i + 1];
-    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
-      return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
-    }
-    i += 2 + buf.readUInt16BE(i + 2);
-  }
-  throw new Error('no SOF marker');
-}
+import { jpegSize } from '../src/jpeg-size.js';
+export { jpegSize };
 
 /** A ~720px copy for tiles, props and thumbnails. Needs macOS `sips`; without it there is simply no copy. */
 export function smallCopy(root, file, key, name) {

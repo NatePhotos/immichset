@@ -1508,7 +1508,25 @@ function upDone(){
 function paneSet(g, setId){
   var set = (g.sets || []).filter(function(x){ return x.id === setId; })[0];
   if (!set) return paneNoSets(g);
-  var list = [], sel = {}, busy = false, replFor = null, lastTick = null;
+  var list = [], raw = [], sel = {}, busy = false, replFor = null, lastTick = null;
+  /* a sort for this screen only: the client's gallery keeps its own order. Remembered in this browser. */
+  var SORTS = [["gallery","Gallery order"],["date-desc","Date, newest first"],["date-asc","Date, oldest first"],
+               ["name-asc","Name, A to Z"],["name-desc","Name, Z to A"],["kind","Kind (photos, then videos)"],
+               ["size-desc","Size, largest first"],["size-asc","Size, smallest first"]];
+  var viewSort = "gallery";
+  try { viewSort = localStorage.getItem("adminPhotoSort") || "gallery"; } catch (e) {}
+  if (!SORTS.some(function(x){ return x[0] === viewSort; })) viewSort = "gallery";
+  function applySort(){
+    var by = function(f, dir){ return function(a, b){ return dir * f(a, b) || (raw.indexOf(a) - raw.indexOf(b)); }; };
+    var nm = function(a, b){ return String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric:true, sensitivity:"base" }); };
+    var dt = function(a, b){ return String(a.created || "").localeCompare(String(b.created || "")); };
+    var sz = function(a, b){ return (a.size || 0) - (b.size || 0); };
+    var kd = function(a, b){ return (b.isImage ? 1 : 0) - (a.isImage ? 1 : 0); };
+    var f = { "date-desc":by(dt,-1), "date-asc":by(dt,1), "name-asc":by(nm,1), "name-desc":by(nm,-1),
+              "kind":by(function(a, b){ return kd(a, b) || nm(a, b); },1), "size-desc":by(sz,-1), "size-asc":by(sz,1) }[viewSort];
+    list = raw.slice();
+    if (f) list.sort(f);
+  }
 
   $("pane").innerHTML =
       '<div class="sethead"><div><h2>' + esc(set.name) + '</h2><p class="lede" id="setN"> </p></div>'
@@ -1554,7 +1572,17 @@ function paneSet(g, setId){
     } else if (list.length) {
       h = '<button class="btn sm ghost" id="selAll">Select all</button>';
     }
+    if (raw.length > 1)
+      h += '<label class="hint" style="margin:0 0 0 auto;display:flex;align-items:center;gap:8px">Sort (just for you)'
+        + '<select id="viewSort">' + SORTS.map(function(x){
+            return '<option value="' + x[0] + '"' + (x[0] === viewSort ? " selected" : "") + '>' + x[1] + '</option>'; }).join("")
+        + '</select></label>';
     $("bar").innerHTML = h;
+    if ($("viewSort")) $("viewSort").onchange = function(){
+      viewSort = this.value; lastTick = null;
+      try { localStorage.setItem("adminPhotoSort", viewSort); } catch (e) {}
+      applySort(); draw();
+    };
     if ($("selAll"))   $("selAll").onclick   = function(){ list.forEach(function(a){ sel[a.id]=true; }); draw(); };
     if ($("selNone"))  $("selNone").onclick  = function(){ sel = {}; draw(); };
     if ($("doTrash"))  $("doTrash").onclick  = function(){ act("trash"); };
@@ -1612,7 +1640,8 @@ function paneSet(g, setId){
 
   function load(then){
     api("/albums/" + set.albumId + "/assets?sort=" + (S.g.sortOrder || "newest")).then(function(r){
-      list = (r.body && r.body.assets) || [];
+      raw = (r.body && r.body.assets) || [];
+      applySort();
       Object.keys(sel).forEach(function(k){
         if (!list.some(function(a){ return a.id===k; })) delete sel[k];
       });

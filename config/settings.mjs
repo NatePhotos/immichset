@@ -94,6 +94,7 @@ export const SETTINGS = [
   S('cfAccountId', 'CF_ACCOUNT_ID', 'website', 'str', { wizard: 'extras', live: true, label: 'Cloudflare account ID' }),
   S('cfPagesToken', 'CF_PAGES_TOKEN', 'website', 'str', { secret: true, wizard: 'extras', live: true, label: 'Cloudflare Pages token' }),
   S('cfPagesProject', 'CF_PAGES_PROJECT', 'website', 'str', { wizard: 'extras', live: true, label: 'Cloudflare Pages project' }),
+  S('mainSite', 'MAIN_SITE', 'website', 'flag', { live: true, label: 'New website at the address root (the current site moves to /site)', help: 'Off: publishing sends only the current site. On: it also sends the new site from the main-site folder.' }),
   S('siteUrl', 'SITE_URL', 'website', 'url', { wizard: 'extras', live: true, label: 'Portfolio address' }),
 
   /* downloads */

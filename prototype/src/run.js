@@ -21,7 +21,7 @@ export function rowGeometry(layout, layouts = tokens.runs.layouts) {
  * portrait photos and landscape frames take landscapes, falling back to the other kind (cropped) and reusing
  * photos cyclically when the pool is small. `layouts` overrides the automatic choice.
  */
-export function planRun(pool, { rows = tokens.runs.rows, offset = 0, layouts = null, hand = null, all = null } = {}, cfg = tokens.runs) {
+export function planRun(pool, { rows, offset = 0, layouts = null, hand = null, all = null } = {}, cfg = tokens.runs) {
   if (Array.isArray(hand) && hand.length) return planHand(pool, hand, all || pool, cfg);
   if (!pool.length) return [];
   const P = pool.filter(isPortrait);
@@ -33,7 +33,7 @@ export function planRun(pool, { rows = tokens.runs.rows, offset = 0, layouts = n
     cursor.set(arr, i + 1);
     return arr[i % arr.length];
   };
-  const names = layouts && layouts.length ? layouts : Array.from({ length: rows }, (_, i) => cfg.pattern[(offset + i) % cfg.pattern.length]);
+  const names = layouts && layouts.length ? layouts : Array.from({ length: rows ?? cfg.rows }, (_, i) => cfg.pattern[(offset + i) % cfg.pattern.length]);
   return names.map((layout) => ({ layout, items: cfg.layouts[layout].map((f) => take(f.kind)) }));
 }
 

@@ -36,14 +36,19 @@ say() { echo "  $*"; }
 [ -d "$DEST" ] || die "DEST does not exist or is not mounted: $DEST"
 
 FILES=(server.mjs web/admin.html web/index.html web/site-admin.js web/design-admin.js web/builder-admin.js web/sitewide-admin.js web/home.js web/admin-theme.css admin/overview.mjs admin/cover.mjs admin/logo.mjs
-       site/blake3.mjs site/store.mjs site/build.mjs site/publish.mjs site/watch.mjs site/routes.mjs site/theme.mjs site/wording.mjs site/bands.mjs site/sitewide.mjs
+       site/blake3.mjs site/combine.mjs site/store.mjs site/build.mjs site/publish.mjs site/watch.mjs site/routes.mjs site/theme.mjs site/wording.mjs site/bands.mjs site/sitewide.mjs
        site/pages.mjs site/sanitize.mjs site/blocks/button.mjs site/blocks/columns.mjs site/blocks/common.mjs site/blocks/contact.mjs site/blocks/custom-html.mjs
        site/blocks/embed.mjs site/blocks/gallery-cards.mjs site/blocks/heading.mjs site/blocks/hero.mjs site/blocks/image-text.mjs site/blocks/image.mjs site/blocks/photo-grid.mjs
        site/blocks/registry.mjs site/blocks/rich-text.mjs site/blocks/spacer.mjs
        site/assets/site.css site/assets/site.js site/assets/blocks.css site/assets/motion.js site/assets/edit-bridge.js site/assets/bands.css site/assets/bands.js zip/writer.mjs zip/queue.mjs health/watchdog.mjs dropbox/dropbox.mjs mail/blast.mjs mail/inquiry.mjs
+       newsite/store.mjs newsite/photos.mjs newsite/render.mjs newsite/routes.mjs
+       prototype/settings/index.html prototype/settings/settings.js prototype/settings/settings.css
+       prototype/src/bezier.js prototype/src/categories.js prototype/src/components/chapters-nav.js prototype/src/components/header.js prototype/src/components/hero.js prototype/src/components/inquire.js prototype/src/components/intro.js prototype/src/components/lightbox.js prototype/src/components/menu.js prototype/src/components/story.js prototype/src/components/stub.js prototype/src/html.js prototype/src/interp.js prototype/src/jpeg-size.js prototype/src/motion.js prototype/src/pages.js prototype/src/phone.js prototype/src/photo-list.js prototype/src/run.js prototype/src/shell.js prototype/src/theme-schema.js prototype/src/tokens.js prototype/src/validate.js
        documents/money.mjs documents/store.mjs documents/render.mjs documents/routes.mjs documents/assets/fonts/italiana-400.woff2 documents/assets/fonts/hanken-grotesk-variable.woff2 web/documents-admin.js web/logo-cutout.js
        design/design.mjs design/css.mjs config/settings.mjs config/store.mjs config/request.mjs setup/claim.mjs setup/checks.mjs setup/provision.mjs setup/server.mjs web/setup.html)
 PREV="$DEST/.previous"
+# the new website's built scripts and styles: their names change with every build
+FILES+=($(find newsite/bundle -type f | sort))
 
 # ---- rollback -------------------------------------------------------------
 if [ "$ROLLBACK" = 1 ]; then

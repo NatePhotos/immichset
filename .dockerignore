@@ -19,4 +19,8 @@ web/brand-logo*.png
 node_modules
 .DS_Store
 
-prototype/
+# the new website's page code is rendered by the app; the rest of the prototype stays out
+prototype/*
+!prototype/src
+!prototype/settings
+prototype/src/main.js

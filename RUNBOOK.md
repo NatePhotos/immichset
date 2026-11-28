@@ -91,6 +91,29 @@ Environment variables live in the container's compose file, not in this repo.
 `docker-compose.example.yml` lists every one with a comment. Changing any of them means
 editing the compose and redeploying the container; a restart is not enough.
 
+### The new website (`newsite/`, `prototype/`)
+
+The public site at the address root can be the newer site built from `prototype/`, with the
+older block-built site kept under `/site/`. The `MAIN_SITE` setting (Connections › Website
+publishing, `on`) switches this; with it on, **Publish** sends both in one Cloudflare
+deployment (`site/combine.mjs`).
+
+- **Editing** happens in the admin: Website › Website tab (or full screen, or its own tab).
+  It is `prototype/settings/` served by the app from `/admin/newsite/settings/`, saving to
+  the `newsite_doc` table. Photos live in `<data>/newsite/photos/<category>/`, named by
+  Immich asset id or `u-…` for uploads, and are backed up with the database.
+- **Publishing** renders every page on the server (`newsite/render.mjs`, using the page
+  code in `prototype/src`) and uploads exactly the photos the pages use.
+- **Code changes** to `prototype/src` need `npm --prefix prototype run bundle`, which
+  rebuilds `newsite/bundle` (scripts, styles, fonts and the page template, never content).
+  Commit the bundle, then deploy as usual.
+- **Previews:** `/admin/newsite-preview/` (admin only) and the share link `/preview/`
+  (anyone with the address); both show the saved draft and are never indexed.
+- **Versions:** each publish keeps a copy of the new site's content; restoring a version
+  from Website › Versions puts back both sites and that content.
+- **First install:** import content once with `prototype/scripts/import-to-server.mjs`.
+  It refuses to replace content that has since been edited in the admin.
+
 ---
 
 ## When something is wrong
