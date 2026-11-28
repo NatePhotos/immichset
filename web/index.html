@@ -1136,6 +1136,8 @@ function vqPaint(){
 function vqStart(v, a){
   var seq = ++vqSeq, pref = vqPref(), b = $("lbQ");
   vqEl = v; vqMenuClose();
+  /* a large video plays only from the lighter copy: no menu, no connection test, and a saved "Original" is left for other videos */
+  if (a.playbackOnly){ b.classList.remove("on"); vqNow = "small"; v.src = imgUrl(a.id, "video"); return; }
   b.classList.toggle("on", vqCanOrig());       /* with downloads off there is only one quality to offer */
   vqNow = pref === "orig" ? "orig" : "small";
   v.src = imgUrl(a.id, vqNow === "orig" ? "video-orig" : "video");

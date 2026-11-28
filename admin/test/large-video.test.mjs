@@ -79,3 +79,12 @@ test('a shared list of favourites marks large videos too', async () => {
   const list = (await (await get(`${G}/assets?picks=${token}`)).json()).assets;
   assert.deepEqual(list.map(a => [a.id, a.playbackOnly]), [[OVER, true]]);
 });
+
+test('the gallery page plays a large video from the playback copy only, with no quality menu and no connection test', () => {
+  const page = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const start = page.slice(page.indexOf('function vqStart('), page.indexOf('function vqMenuClose('));
+  const gate = start.indexOf('if (a.playbackOnly){ b.classList.remove("on"); vqNow = "small"; v.src = imgUrl(a.id, "video"); return; }');
+  assert.ok(gate > 0, 'vqStart stops early for a large video');
+  assert.ok(gate < start.indexOf('b.classList.toggle("on", vqCanOrig())'), 'before the menu is shown');
+  assert.ok(gate < start.indexOf('"video-orig"'), 'before the original is asked for');
+});
