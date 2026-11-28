@@ -58,6 +58,15 @@ test('the largest video is 12288 MB by default, and a value already set in the e
   assert.equal(toCfg(loadConfig({ UPLOAD_MAX_VIDEO_MB: '4096' }, dir, { generate: false })).uploadMaxVideoMb, 6000);
 });
 
+test('the time limits on receiving requests are internal: five and two minutes unless set in the environment, never shown', () => {
+  const c = viaConfig({});
+  assert.equal(c.requestLimitMs, 300000); assert.equal(c.uploadIdleMs, 120000);
+  const t = viaConfig({ IMMICHSET_REQUEST_LIMIT_MS: '1500', IMMICHSET_UPLOAD_IDLE_MS: '800' });
+  assert.equal(t.requestLimitMs, 1500); assert.equal(t.uploadIdleMs, 800);
+  const shown = redact(loadConfig({ IMMICHSET_REQUEST_LIMIT_MS: '1500' }, tmp(), { generate: false }));
+  assert.equal(shown.IMMICHSET_REQUEST_LIMIT_MS, undefined); assert.equal(shown.IMMICHSET_UPLOAD_IDLE_MS, undefined);
+});
+
 test('the live install\'s shape: the four essentials from env and nothing else', () => {
   const env = { IMMICH_URL: 'http://nas:2283', IMMICH_API_KEY: 'k', APP_SECRET: 's', ADMIN_TOKEN: 't', DATA_DIR: '/data' };
   const dir = tmp();

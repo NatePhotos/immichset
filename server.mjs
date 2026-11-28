@@ -650,6 +650,23 @@ async function readBuffer(req, limit) {
 }
 function isoOrNow(v) { const d = new Date(v || ''); return isNaN(d) ? new Date().toISOString() : d.toISOString(); }
 
+/* Node's own limit on receiving a request covers the whole server, so it is off (see server.requestTimeout) and this
+   applies the same limit to each request instead: a request not fully received after `ms` is answered 408 and its
+   connection closed. The returned function lifts it, which the upload route does once admin access is checked. */
+function receiveLimit(req, res, ms) {
+  if (!ms) return () => {};
+  const t = setTimeout(() => {
+    if (req.complete) return;
+    if (res.headersSent) return req.socket?.destroy();
+    json(res, 408, { error: 'request_timeout' }, { connection: 'close' });
+    res.once('finish', () => req.socket?.destroy());
+  }, ms);
+  t.unref();
+  const lift = () => clearTimeout(t);
+  req.once('close', lift);
+  return lift;
+}
+
 /* simple per-IP throttle for the password gate */
 const attempts = new Map();
 function tooManyAttempts(key, limit = 12) {
@@ -1382,6 +1399,7 @@ const documents = createDocuments({ db, cfg: CFG, json, readJson, adminOk, origi
 
 const server = createServer(async (req, res) => {
   res.gzOk = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  req.endReceiveLimit = receiveLimit(req, res, CFG.requestLimitMs);
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
 
@@ -1532,6 +1550,9 @@ const server = createServer(async (req, res) => {
     try { res.end(); } catch {}
   }
 });
+
+/* receiveLimit() does this per request; the limit on receiving headers (60 s) stays as it is */
+server.requestTimeout = 0;
 
 /* what the page needs to draw the cover and pick the right gate; base is where its other routes live */
 function galleryDescriptor(gallery, base, gate) {
@@ -2665,6 +2686,8 @@ async function adminRoutes(req, res, path, url) {
     }
 
     const when = isoOrNow(url.searchParams.get('created'));
+    /* admin access is checked: a big file on a slow line may take hours, so there is no total limit, only CFG.uploadIdleMs */
+    req.endReceiveLimit?.();
     let up, bytes;
     try { ({ r: up, bytes } = await uploadToImmich(req, name, when, cap)); }
     catch (e) {

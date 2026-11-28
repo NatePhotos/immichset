@@ -77,6 +77,10 @@ export const SETTINGS = [
   S('bundledImport', 'IMMICHSET_BUNDLED_IMPORT', 'internal', 'str', { envOnly: true, hidden: true }),
   S('immichHint', 'IMMICHSET_IMMICH_HINT', 'internal', 'url', { envOnly: true, hidden: true }),
   S('setupFromInternet', 'SETUP_FROM_INTERNET', 'internal', 'flag', { envOnly: true, hidden: true }),
+  /* how long a request may take to arrive (an upload, once admin access is checked, has no total limit) and how long an
+     upload may go without data; only the tests change these, since they cannot wait minutes */
+  S('requestLimitMs', 'IMMICHSET_REQUEST_LIMIT_MS', 'internal', 'int', { def: 300000, envOnly: true, hidden: true }),
+  S('uploadIdleMs', 'IMMICHSET_UPLOAD_IDLE_MS', 'internal', 'int', { def: 120000, envOnly: true, hidden: true }),
 
   /* backups */
   S('backupDir', 'BACKUP_DIR', 'backups', 'str', { label: 'Backup folder' }),
