@@ -327,6 +327,8 @@ test('a build for a sub-folder moves every link and photo path under it, but lea
   assert.ok(out.includes('href="https://www.instagram.com/x"') && out.includes('href="mailto:a@example.com"') && out.includes('href="#ch-intro"') && out.includes('href="//cdn.example.com/x"'));
   assert.ok(out.includes('<meta property="og:image" content="https://clients.example.com/preview/photos/a/1.jpg">'));
   assert.equal(withBase(html, '/', ''), html, 'a root build is unchanged');
+  assert.ok(withBase(html, '/', 'https://example.com').includes('<meta property="og:image" content="https://example.com/photos/a/1.jpg">'), 'a root build still gets a full share-image address');
+  assert.ok(withBase(html, '/', 'https://example.com').includes('href="/events/"'), 'and its links stay at the root');
 });
 
 test('with an inquiry address the form sends online, with a spam trap and its own thank-you line', async () => {

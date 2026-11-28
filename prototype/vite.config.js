@@ -28,8 +28,7 @@ const load = () => {
 /** Root-relative links and file paths in a rendered page, moved under the base folder. Vite's own /src/ entries are left for Vite. */
 export function withBase(html, base = SITE.base, origin = SITE.origin) {
   const pre = String(base).replace(/\/+$/, '');
-  if (!pre) return html;
-  let out = html
+  let out = !pre ? html : html
     .replace(/(\s(?:href|src|data-src|data-lg|poster|content)=")\/(?!\/|src\/|@)/g, `$1${pre}/`)
     .replace(/(\ssrcset=")([^"]*)"/g, (m, a, v) => `${a}${v.replace(/(^|,\s*)\/(?!\/)/g, `$1${pre}/`)}"`)
     .replace(/&quot;\/(photos|fonts)\//g, `&quot;${pre}/$1/`);
