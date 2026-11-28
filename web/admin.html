@@ -1480,7 +1480,7 @@ function uploadFile(file, albumId, onProgress){
       if (x.status >= 200 && x.status < 300) resolve({ ok:true, id: b && b.id, status: b && b.status });
       else resolve({ ok:false, error: (b && b.error) || ("HTTP " + x.status) });
     };
-    x.onerror = function(){ resolve({ ok:false, error:"Network error" }); };
+    x.onerror = function(){ resolve({ ok:false, error:"The upload was interrupted. Try it again." }); };
     x.onabort = function(){ resolve({ ok:false, error:"Cancelled" }); };
     x.send(file);
   });

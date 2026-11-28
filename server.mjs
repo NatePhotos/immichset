@@ -1014,9 +1014,15 @@ const MEDIA_TYPE = {
   '.3gp':'video/3gpp','.mts':'video/mp2t','.m2ts':'video/mp2t','.mpg':'video/mpeg','.mpeg':'video/mpeg',
 };
 
+const UPLOAD_INTERRUPTED = 'The upload was interrupted. Try it again.';
+
 /* Send the file to Immich as it arrives. A video runs to gigabytes, and holding one in
-   the container's memory to hand over as a Blob would be the end of a small NAS. */
-function uploadToImmich(req, name, when, cap) {
+   the container's memory to hand over as a Blob would be the end of a small NAS. It is pulled a piece
+   at a time, so a slow Immich slows the browser down instead of filling memory. `idleMs` stops an upload
+   when the browser sends nothing for that long; it counts only while a piece is being waited for, so a
+   pause while Immich catches up, or while it answers after the last byte, is not the browser going quiet.
+   A failure says whether the file was too large (`tooLarge`); anything else is an interrupted upload. */
+function uploadToImmich(req, name, when, cap, idleMs = 0) {
   const b = '----immichset' + randomBytes(12).toString('hex');
   const safe = name.replace(/["\r\n]/g, '_');
   const field = (k, v) => `--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
@@ -1026,18 +1032,20 @@ function uploadToImmich(req, name, when, cap) {
     + `Content-Type: ${MEDIA_TYPE[extname(safe).toLowerCase()] || 'application/octet-stream'}\r\n\r\n`);
   const tail = Buffer.from(`\r\n--${b}--\r\n`);
 
-  let sent = 0;
+  const chunks = req[Symbol.asyncIterator]();
+  let sent = 0, tooLarge = false;
   const body = new ReadableStream({
-    async start(c) {
-      c.enqueue(head);
-      try {
-        for await (const chunk of req) {
-          sent += chunk.length;
-          if (sent > cap) { c.error(new Error('too large')); return; }   /* never store a truncated file */
-          c.enqueue(chunk);
-        }
-      } catch (e) { c.error(e); return; }                                /* the browser went away */
-      c.enqueue(tail); c.close();
+    start(c) { c.enqueue(head); },
+    async pull(c) {
+      let timer, next;
+      const quiet = new Promise((_, fail) => { if (idleMs) timer = setTimeout(() => fail(new Error(`nothing arrived for ${idleMs} ms`)), idleMs); });
+      try { next = await Promise.race([chunks.next(), quiet]); }
+      catch (e) { c.error(e); return; }                                  /* the browser went away, or went quiet */
+      finally { clearTimeout(timer); }
+      if (next.done) { c.enqueue(tail); c.close(); return; }
+      sent += next.value.length;
+      if (sent > cap) { tooLarge = true; c.error(new Error('too large')); return; }   /* never store a truncated file */
+      c.enqueue(next.value);
     },
   });
 
@@ -1045,7 +1053,8 @@ function uploadToImmich(req, name, when, cap) {
   const headers = { 'content-type': `multipart/form-data; boundary=${b}` };
   if (declared) headers['content-length'] = String(head.length + declared + tail.length);
   return immich('/api/assets', { write: true, method: 'POST', headers, body, duplex: 'half' })
-    .then(r => ({ r, bytes: sent }));
+    .then(r => ({ r, bytes: sent }),
+          e => { throw Object.assign(new Error(tooLarge ? 'too large' : `interrupted: ${e.cause?.message || e.message}`), { tooLarge }); });
 }
 
 /* What the write key may actually do. Immich answers the permission question before it
@@ -2689,10 +2698,14 @@ async function adminRoutes(req, res, path, url) {
     /* admin access is checked: a big file on a slow line may take hours, so there is no total limit, only CFG.uploadIdleMs */
     req.endReceiveLimit?.();
     let up, bytes;
-    try { ({ r: up, bytes } = await uploadToImmich(req, name, when, cap)); }
+    try { ({ r: up, bytes } = await uploadToImmich(req, name, when, cap, CFG.uploadIdleMs)); }
     catch (e) {
       console.error('upload stream failed', name, e.message);
-      return json(res, 413, { error: `${isVideo ? 'Videos' : 'Photos'} must be under ${maxMb} MB` });
+      /* the browser may still be sending: answer, then close the connection */
+      json(res, e.tooLarge ? 413 : 400, { error: e.tooLarge ? `${isVideo ? 'Videos' : 'Photos'} must be under ${maxMb} MB` : UPLOAD_INTERRUPTED },
+           { connection: 'close' });
+      res.once('finish', () => req.socket?.destroy());
+      return;
     }
     if (!up.ok) {
       console.error('upload failed', up.status, (await up.text().catch(() => '')).slice(0, 200));
