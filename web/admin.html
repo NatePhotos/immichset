@@ -389,7 +389,7 @@ td{padding:11px 10px;border-bottom:1px solid var(--line)}
 "use strict";
 var $ = function(id){ return document.getElementById(id); };
 var S = { galleries: [], albums: [], publicUrl: null, g: null, tab: "settings", pane: "general",
-          canUpload: false, uploadMaxMb: 250, uploadMaxVideoMb: 4096, caps: {}, defaultSort: "newest" };
+          canUpload: false, uploadMaxMb: 250, uploadMaxVideoMb: 12288, caps: {}, defaultSort: "newest" };
 
 /* ---------- icons ---------- */
 /* Every icon in the panel is a Lucide icon (https://lucide.dev, ISC licence), the same set OpenCull uses. Trusted constants, never user text. */
@@ -548,7 +548,7 @@ function takeMe(b){
   S.publicUrl   = b && b.publicUrl;
   S.canUpload   = !!(b && b.canUpload);
   S.uploadMaxMb = (b && b.uploadMaxMb) || 250;
-  S.uploadMaxVideoMb = (b && b.uploadMaxVideoMb) || 4096;
+  S.uploadMaxVideoMb = (b && b.uploadMaxVideoMb) || 12288;
   S.defaultSort = (b && b.defaultSort) === "oldest" ? "oldest" : "newest";
   S.caps        = (b && b.caps) || {};
   S.brandName   = (b && b.brandName) || "";

@@ -115,7 +115,7 @@ to run a shoot without opening Immich:
 
 Photos and video both: JPEG, PNG, HEIC, WebP, AVIF, GIF, TIFF, DNG, and MP4, MOV, M4V, WebM, MKV,
 AVI, WMV, 3GP, MTS, M2TS, MPEG. `UPLOAD_MAX_MB` caps a photo (default 250) and
-`UPLOAD_MAX_VIDEO_MB` a video (default 4096).
+`UPLOAD_MAX_VIDEO_MB` a video (default 12288).
 
 A file is streamed straight through to Immich rather than read into memory first, so a multi-gigabyte
 video costs tens of megabytes of RAM to pass on, not its own size. One file per request, so each gets

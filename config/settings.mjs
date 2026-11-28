@@ -28,7 +28,7 @@ export const SETTINGS = [
   S('immichWriteKey', 'IMMICH_WRITE_KEY', 'immich', 'str', { secret: true, wizard: 'immich', live: true, label: 'Immich write key (optional)',
     help: 'A second key, only if you want to add or remove photos from the admin panel.' }),
   S('uploadMaxMb', 'UPLOAD_MAX_MB', 'immich', 'int', { def: 250, live: true, label: 'Largest photo, MB' }),
-  S('uploadMaxVideoMb', 'UPLOAD_MAX_VIDEO_MB', 'immich', 'int', { def: 4096, live: true, label: 'Largest video, MB' }),
+  S('uploadMaxVideoMb', 'UPLOAD_MAX_VIDEO_MB', 'immich', 'int', { def: 12288, live: true, label: 'Largest video, MB' }),
 
   /* secrets the app makes for itself */
   S('secret', 'APP_SECRET', 'secrets', 'str', { required: true, secret: true, label: 'App secret', help: 'Signs sign-in cookies and unsubscribe links. Made for you.' }),

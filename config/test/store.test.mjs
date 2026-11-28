@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
    its owner, so this test is the guard. */
 const legacy = e => ({
   port: Number(e.PORT || 3000), immichUrl: (e.IMMICH_URL || '').replace(/\/+$/, ''), immichKey: e.IMMICH_API_KEY || '',
-  immichWriteKey: e.IMMICH_WRITE_KEY || '', uploadMaxMb: Number(e.UPLOAD_MAX_MB || 250), uploadMaxVideoMb: Number(e.UPLOAD_MAX_VIDEO_MB || 4096),
+  immichWriteKey: e.IMMICH_WRITE_KEY || '', uploadMaxMb: Number(e.UPLOAD_MAX_MB || 250), uploadMaxVideoMb: Number(e.UPLOAD_MAX_VIDEO_MB || 12288),
   secret: e.APP_SECRET || '', adminToken: e.ADMIN_TOKEN || '', dataDir: e.DATA_DIR || '/data', webDir: e.WEB_DIR || '/app/web',
   sessionDays: Number(e.SESSION_DAYS || 30), publicUrl: (e.PUBLIC_URL || '').replace(/\/+$/, ''), resendKey: e.RESEND_API_KEY || '',
   mailFrom: e.MAIL_FROM || '', remindDays: Number(e.REMIND_DAYS || 7), mailReplyTo: e.MAIL_REPLY_TO || '',
@@ -48,6 +48,14 @@ test('golden: the same environment gives exactly the CFG the server always built
   assert.deepEqual(only(viaConfig({})), legacy({}));
   const odd = { PORT: '', IMMICH_URL: '', ADMIN_2FA: '', UPLOAD_MAX_MB: 'abc', MAIL_SEND: 'On', DNS_APPLY: 'OFF', REMIND_DAYS: '0' };
   assert.deepEqual(only(viaConfig(odd)), legacy(odd));   /* includes NaN from a nonsense number, exactly as before */
+});
+
+test('the largest video is 12288 MB by default, and a value already set in the environment or the settings file is kept', () => {
+  assert.equal(viaConfig({}).uploadMaxVideoMb, 12288);
+  assert.equal(viaConfig({ UPLOAD_MAX_VIDEO_MB: '4096' }).uploadMaxVideoMb, 4096);
+  const dir = tmp();
+  saveFile(dir, { UPLOAD_MAX_VIDEO_MB: '6000' });
+  assert.equal(toCfg(loadConfig({ UPLOAD_MAX_VIDEO_MB: '4096' }, dir, { generate: false })).uploadMaxVideoMb, 6000);
 });
 
 test('the live install\'s shape: the four essentials from env and nothing else', () => {
