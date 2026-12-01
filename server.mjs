@@ -1620,6 +1620,9 @@ function galleryDescriptor(gallery, base, gate) {
        and asking for it twice would be slower, not faster */
     coverSmall: coverPath(gallery) && existsSync(coverPath(gallery))
       ? null : `${base}/cover?size=thumbnail&v=${coverVersion(gallery)}`,
+    /* the original, for a large or high-density screen on a fast connection; the page decides when to ask */
+    coverFull: coverPath(gallery) && existsSync(coverPath(gallery))
+      ? null : `${base}/cover?size=full&v=${coverVersion(gallery)}`,
     allowDownload: !!gallery.allow_download,
     expiresAt: gallery.expires_at,
     /* the client shows these as tabs only when there is more than one */
@@ -1674,8 +1677,9 @@ async function galleryRoutes(req, res, gallery, rest, url) {
     if (!id) { res.writeHead(404); return res.end(); }
     /* a client stares at nothing until the cover lands, so the small one is offered
        first and the full one swapped in behind it */
-    const small = url.searchParams.get('size') === 'thumbnail';
-    return proxyImage(req, res, id, small ? 'thumbnail' : 'preview', 'private, max-age=300');
+    /* `full` is Immich's fullsize: the original when it is a JPEG, a converted copy otherwise, never a RAW */
+    const sz = url.searchParams.get('size');
+    return proxyImage(req, res, id, sz === 'thumbnail' ? 'thumbnail' : sz === 'full' ? 'fullsize' : 'preview', 'private, max-age=300');
   }
 
   if (rest === '/unlock' && req.method === 'POST') {
@@ -1985,6 +1989,7 @@ async function proxyImage(req, res, assetId, size, cache) {
   }
   if (size === 'web') headers['content-disposition'] = 'attachment';   /* a preview, offered as a file */
   if (size === 'video-orig') delete headers['content-disposition'];    /* it plays inline, not as a save */
+  if (want === 'fullsize') delete headers['content-disposition'];      /* shown as a picture, not saved */
   for (const h of ['etag', 'last-modified']) { const v = up.headers.get(h); if (v) headers[h] = v; }
   res.writeHead(up.status, headers);
   if (req.method === 'HEAD') return res.end();

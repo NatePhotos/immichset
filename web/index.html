@@ -764,7 +764,37 @@ function fitCover(){
   var k = Math.max(cw / coverNat.w, ch / coverNat.h) * COVER_ZOOM;
   bg.style.backgroundSize = Math.ceil(coverNat.w * k) + "px " + Math.ceil(coverNat.h * k) + "px";
 }
-window.addEventListener("resize", fitCover);
+window.addEventListener("resize", function(){ fitCover(); sharpenCover(); });
+
+/* The preview Immich makes is a few thousand pixels wide, which a large or high-density screen
+   stretches. When it would be stretched noticeably and the connection looks fast, fetch the
+   original once and swap it in behind the preview. */
+var coverFullSrc = null, coverFullAsked = false;
+function fastLink(){
+  var c = navigator.connection;
+  /* Safari and Firefox do not say: trust a desktop (fine pointer), not a phone that may be on mobile data */
+  if (!c) return !!(window.matchMedia && matchMedia("(pointer:fine)").matches);
+  if (c.saveData) return false;
+  if (c.effectiveType && c.effectiveType !== "4g") return false;
+  if (typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 5) return false;
+  return true;
+}
+function sharpenCover(){
+  if (!coverFullSrc || coverFullAsked || !coverNat) return;
+  var bg = document.getElementById("coverBg"), cw = bg && bg.clientWidth, ch = bg && bg.clientHeight;
+  if (!cw || !ch) return;
+  var px = Math.max(cw / coverNat.w, ch / coverNat.h) * COVER_ZOOM * (window.devicePixelRatio || 1);
+  if (px < 1.15 || !fastLink()) return;                /* the preview already covers the screen well enough */
+  coverFullAsked = true;
+  var im = new Image();
+  im.onload = function(){
+    if (im.naturalWidth <= coverNat.w) return;          /* Immich had nothing larger */
+    coverNat = { w: im.naturalWidth, h: im.naturalHeight };
+    bg.style.backgroundImage = 'url("' + coverFullSrc + '")';
+    fitCover();
+  };
+  im.src = coverFullSrc;
+}
 window.addEventListener("orientationchange", function(){ setTimeout(fitCover, 250); });
 
 function shown(){
@@ -812,6 +842,8 @@ function render(){
       $("coverBg").style.backgroundImage = 'url("' + coverSrc + '")';
       fitCover();
       $("cover").classList.add("ready");
+      coverFullSrc = link && link.coverFull;
+      sharpenCover();
     };
     full.onerror = function(){ $("cover").classList.add("ready"); };
 
