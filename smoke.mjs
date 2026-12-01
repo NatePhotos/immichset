@@ -383,13 +383,22 @@ try {
   await check('a whole-gallery download is prepared, then offered as a link', async () => {
     zipInfo = await zipPost();
     ok(['building', 'queued', 'ready'].includes(zipInfo.state), `state ${zipInfo.state}`);
-    for (let i = 0; i < 240 && zipInfo.state !== 'ready'; i++) {
+    /* the test album can hold very large videos, so the wait grows with the size the build reports: four minutes,
+       plus the whole zip at a slow 10 MB a second, and never more than an hour. The count of bytes done only
+       moves when a file is finished, so it cannot show whether one large file is still being copied. */
+    const began = Date.now();
+    let total = 0;
+    const allowed = () => Math.min(3600, 240 + total / 10e6) * 1000;
+    while (zipInfo.state !== 'ready' && Date.now() - began < allowed()) {
       await new Promise(r => setTimeout(r, 1000));
       zipInfo = (await clientJson(`/api/g/${SLUG}/zip/status?t=${zipInfo.ticket}`)).body;
       ok(zipInfo && zipInfo.state, 'ticket vanished while waiting');
+      total = Math.max(total, zipInfo.building?.total || 0);
     }
-    is(zipInfo.state, 'ready', 'state');
+    const took = `${Math.round((Date.now() - began) / 1000)} s${total ? ` for ${(total / 1e9).toFixed(1)} GB` : ''}`;
+    ok(zipInfo.state === 'ready', `state: expected ready, got ${zipInfo.state} after ${took}`);
     ok(zipInfo.url, 'no link in a ready answer');
+    return `ready after ${took}`;
   });
   await check('the zip is a real archive that can be resumed', async () => {
     const head = await clientFetch(`/api/g/${SLUG}/${zipInfo.url}`, { headers: { range: 'bytes=0-3' } });
