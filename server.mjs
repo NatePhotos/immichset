@@ -24,7 +24,8 @@ import { DEFAULT_DESIGN, RANGES, ENUMS, FONTS, THEMES, COVER_LAYOUTS, COLOR_PRES
 import { overview } from './admin/overview.mjs';
 import { createZipWriter } from './zip/writer.mjs';
 import { DownloadQueue } from './zip/queue.mjs';
-import { createDropbox, safeName } from './dropbox/dropbox.mjs';
+import { createDropbox, safeName, offsetFrom } from './dropbox/dropbox.mjs';
+import { zipStream, zipLength } from './zip/stream.mjs';
 import { createWatchdog } from './health/watchdog.mjs';
 import { cleanInquiry, renderInquiry } from './mail/inquiry.mjs';
 import { render, cleanDesign, IMAGE_FILE, scanVars, unsubToken, readUnsubToken, maskEmail, selectRecipients, planHash, classify, verifySvix, isReservedAddress } from './mail/blast.mjs';
@@ -111,6 +112,66 @@ CREATE TABLE IF NOT EXISTS zips (
   built_at    TEXT,
   last_used_at TEXT,
   served      INTEGER NOT NULL DEFAULT 0
+);
+
+/* how clients see a video: playable among the photos, or only listed for download. Belongs to the video,
+   like its YouTube link. The title is what clients are shown, so a file name never has to be */
+CREATE TABLE IF NOT EXISTS video_options (
+  asset_id      TEXT PRIMARY KEY,
+  download_only INTEGER NOT NULL DEFAULT 0,
+  title         TEXT,
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+/* a video the admin's browser sent straight to Dropbox. This is the only record of where the original is, so
+   rows are never deleted, and no code here deletes these files: removing the video, its set or its gallery
+   only unhooks the row. Kept apart from dropbox_files, whose copies the sweep does delete */
+CREATE TABLE IF NOT EXISTS dropbox_uploads (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  gallery_id   INTEGER REFERENCES galleries(id) ON DELETE SET NULL,
+  set_id       INTEGER REFERENCES sets(id) ON DELETE SET NULL,
+  gallery_slug TEXT,
+  set_name     TEXT,
+  title        TEXT,
+  youtube_id   TEXT,
+  file_key     TEXT NOT NULL,                        -- name, size and date of the chosen file, hashed
+  file_name    TEXT NOT NULL,
+  bytes        INTEGER NOT NULL,
+  session_id   TEXT,
+  path         TEXT,
+  status       TEXT NOT NULL DEFAULT 'uploading',    -- uploading | ready
+  started_at   INTEGER NOT NULL,
+  finished_at  INTEGER
+);
+
+/* one zip of a set's Dropbox videos, made here and kept in Dropbox. sig records what went into it: when the
+   set's videos or their names change it no longer matches, and the zip is no longer offered. Like the uploads,
+   rows and files are never deleted by the app */
+CREATE TABLE IF NOT EXISTS dropbox_zips (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  set_id       INTEGER REFERENCES sets(id) ON DELETE SET NULL,
+  sig          TEXT NOT NULL,
+  videos       INTEGER NOT NULL,
+  path         TEXT,
+  bytes        INTEGER,
+  status       TEXT NOT NULL DEFAULT 'building',     -- building | ready | failed
+  error        TEXT,
+  started_at   INTEGER NOT NULL,
+  finished_at  INTEGER
+);
+
+/* the same for a whole gallery: every set's photos and videos, including those that are only in Dropbox */
+CREATE TABLE IF NOT EXISTS dropbox_gallery_zips (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  gallery_id   INTEGER REFERENCES galleries(id) ON DELETE SET NULL,
+  sig          TEXT NOT NULL,
+  files        INTEGER NOT NULL,
+  path         TEXT,
+  bytes        INTEGER,
+  status       TEXT NOT NULL DEFAULT 'building',     -- building | ready | failed
+  error        TEXT,
+  started_at   INTEGER NOT NULL,
+  finished_at  INTEGER
 );
 
 /* a private Dropbox copy of a gallery video, kept for downloads and deleted when the gallery's time is up */
@@ -264,6 +325,14 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+/* a gallery video that plays through YouTube. It belongs to the video, so every gallery holding it uses it,
+   and taking the video out of a gallery leaves it in place */
+CREATE TABLE IF NOT EXISTS video_links (
+  asset_id    TEXT PRIMARY KEY,
+  youtube_id  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `);
 
 /* forward-only migrations, for databases created before a column existed */
@@ -393,6 +462,35 @@ const q = {
   mailFor:    db.prepare('SELECT * FROM mail_log WHERE gallery_id = ? ORDER BY created_at DESC LIMIT 60'),
   mailSent:   db.prepare("SELECT COUNT(*) n FROM mail_log WHERE gallery_id=? AND email=? AND kind=? AND status='sent'"),
   gallAll:    db.prepare('SELECT * FROM galleries'),
+  upGet:      db.prepare('SELECT * FROM dropbox_uploads WHERE id = ?'),
+  upForSet:   db.prepare('SELECT * FROM dropbox_uploads WHERE set_id = ? ORDER BY id'),
+  upReady:    db.prepare("SELECT COUNT(*) AS n FROM dropbox_uploads WHERE gallery_id = ? AND set_id IS NOT NULL AND status = 'ready'"),
+  upOpen:     db.prepare("SELECT * FROM dropbox_uploads WHERE set_id = ? AND file_key = ? AND status = 'uploading' AND started_at > ? ORDER BY id DESC"),
+  upIns:      db.prepare('INSERT INTO dropbox_uploads (gallery_id,set_id,gallery_slug,set_name,title,youtube_id,file_key,file_name,bytes,session_id,started_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)'),
+  upDone:     db.prepare("UPDATE dropbox_uploads SET status='ready', path=?, finished_at=? WHERE id=?"),
+  upEdit:     db.prepare('UPDATE dropbox_uploads SET title=?, youtube_id=? WHERE id=?'),
+  upUnhook:   db.prepare('UPDATE dropbox_uploads SET gallery_id=NULL, set_id=NULL WHERE id=?'),
+  vzGet:      db.prepare('SELECT * FROM dropbox_zips WHERE id = ?'),
+  vzLast:     db.prepare('SELECT * FROM dropbox_zips WHERE set_id = ? ORDER BY id DESC LIMIT 1'),
+  vzMatch:    db.prepare("SELECT * FROM dropbox_zips WHERE set_id = ? AND sig = ? AND status = 'ready' ORDER BY id DESC LIMIT 1"),
+  vzIns:      db.prepare('INSERT INTO dropbox_zips (set_id,sig,videos,started_at) VALUES (?,?,?,?)'),
+  vzDone:     db.prepare("UPDATE dropbox_zips SET status='ready', path=?, bytes=?, finished_at=? WHERE id=?"),
+  vzFail:     db.prepare("UPDATE dropbox_zips SET status='failed', error=?, finished_at=? WHERE id=?"),
+  vzStale:    db.prepare("UPDATE dropbox_zips SET status='failed', error='Interrupted by a restart', finished_at=? WHERE status='building'"),
+  fzGet:      db.prepare('SELECT * FROM dropbox_gallery_zips WHERE id = ?'),
+  fzLast:     db.prepare('SELECT * FROM dropbox_gallery_zips WHERE gallery_id = ? ORDER BY id DESC LIMIT 1'),
+  fzMatch:    db.prepare("SELECT * FROM dropbox_gallery_zips WHERE gallery_id = ? AND sig = ? AND status = 'ready' ORDER BY id DESC LIMIT 1"),
+  fzIns:      db.prepare('INSERT INTO dropbox_gallery_zips (gallery_id,sig,files,started_at) VALUES (?,?,?,?)'),
+  fzDone:     db.prepare("UPDATE dropbox_gallery_zips SET status='ready', path=?, bytes=?, finished_at=? WHERE id=?"),
+  fzFail:     db.prepare("UPDATE dropbox_gallery_zips SET status='failed', error=?, finished_at=? WHERE id=?"),
+  fzStale:    db.prepare("UPDATE dropbox_gallery_zips SET status='failed', error='Interrupted by a restart', finished_at=? WHERE status='building'"),
+  voGet:      db.prepare('SELECT download_only, title FROM video_options WHERE asset_id = ?'),
+  voPut:      db.prepare(`INSERT INTO video_options (asset_id,download_only,title) VALUES (?,?,?)
+                          ON CONFLICT(asset_id) DO UPDATE SET download_only=excluded.download_only, title=excluded.title, updated_at=datetime('now')`),
+  ytGet:      db.prepare('SELECT youtube_id FROM video_links WHERE asset_id = ?'),
+  ytPut:      db.prepare(`INSERT INTO video_links (asset_id,youtube_id) VALUES (?,?)
+                          ON CONFLICT(asset_id) DO UPDATE SET youtube_id=excluded.youtube_id, updated_at=datetime('now')`),
+  ytDel:      db.prepare('DELETE FROM video_links WHERE asset_id = ?'),
   dbxFor:     db.prepare('SELECT * FROM dropbox_files WHERE gallery_id = ?'),
   dbxGet:     db.prepare('SELECT * FROM dropbox_files WHERE gallery_id = ? AND asset_id = ?'),
   dbxPut:     db.prepare(`INSERT INTO dropbox_files (gallery_id,asset_id,path,status,bytes,error,updated_at) VALUES (?,?,?,?,?,?,?)
@@ -1121,7 +1219,7 @@ async function firstAsset(g) {
   for (const st of setsOf(g)) {
     try {
       const l = await albumAssets(st.album_id);
-      const a = l.find(x => x.isImage) || l[0];
+      const a = l.find(x => x.isImage) || l.find(x => !isDownloadOnly(x.id));
       if (a) return a.id;
     } catch (e) { console.error('set listing failed', st.id, e.message); }
   }
@@ -1153,6 +1251,12 @@ async function albumAssets(albumId, { fresh = false } = {}) {
   albumLists.set(albumId, { at: 0, list: null, pending: p });
   return (await p).slice();
 }
+/* a video's length from Immich, which has sent both milliseconds and "h:mm:ss.ffffff" */
+function seconds(d) {
+  if (typeof d === 'number') return Math.round(d / 1000) || 0;
+  const m = /^(\d+):(\d\d):(\d\d(?:\.\d+)?)$/.exec(d || '');
+  return m ? Math.round(m[1] * 3600 + m[2] * 60 + Number(m[3])) : 0;
+}
 async function albumAssetsRaw(albumId) {
   const buckets = await immichJson(`/api/timeline/buckets?albumId=${encodeURIComponent(albumId)}`);
   const out = [];
@@ -1166,6 +1270,7 @@ async function albumAssetsRaw(albumId) {
         ratio: Number(d.ratio?.[i]) || 1.5,
         isImage: d.isImage ? !!d.isImage[i] : true,
         created: d.fileCreatedAt?.[i] ?? null,
+        ...(d.isImage && !d.isImage[i] && seconds(d.duration?.[i]) ? { seconds: seconds(d.duration[i]) } : {}),
       });
     }
   }
@@ -1230,10 +1335,68 @@ async function originalBytes(assetId, albumIds) {
   assetBytes.set(assetId, { n, at: Date.now() });
   return n;
 }
-/* the gallery page's list, with each video marked; copies, so the cached album list is left as it was */
-async function markPlaybackOnly(list, albumIds) {
+/* The video id in a YouTube link, or null. Only real YouTube addresses count, and only the id is kept. */
+const YT_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
+function youtubeId(text) {
+  if (typeof text !== 'string' || text.length > 300) return null;
+  let u;
+  try { const t = text.trim(); u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const parts = u.pathname.split('/').filter(Boolean);
+  let id = null;
+  if (u.hostname === 'youtu.be') id = parts[0];
+  else if (YT_HOSTS.has(u.hostname)) {
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else if (['embed', 'shorts', 'live', 'v'].includes(parts[0])) id = parts[1];
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null;
+}
+const withYoutube = a => { const yt = !a.isImage && q.ytGet.get(a.id); return yt ? { ...a, youtubeId: yt.youtube_id } : a; };
+const isDownloadOnly = id => !!q.voGet.get(id)?.download_only;
+/* what the admin is told about a video */
+const withVideo = a => {
+  if (a.isImage) return a;
+  const o = q.voGet.get(a.id);
+  return { ...withYoutube(a), ...(o ? { downloadOnly: !!o.download_only, title: o.title || '' } : {}) };
+};
+/* the Video downloads list: made from scratch, so nothing from the album's records goes along unasked.
+   The size is shown here (and only here); the file name never is. */
+async function downloadList(list, albumIds) {
   const out = [];
-  for (const a of list) out.push(a.isImage ? a : { ...a, playbackOnly: isLargeVideo(await originalBytes(a.id, albumIds)) });
+  let unnamed = 0;
+  for (const a of list) {
+    if (a.isImage || !isDownloadOnly(a.id)) continue;
+    const title = q.voGet.get(a.id).title || `Video ${++unnamed}`;
+    const bytes = await originalBytes(a.id, albumIds);
+    out.push({ id: a.id, title, ...(bytes ? { bytes } : {}), ...(a.seconds ? { seconds: a.seconds } : {}) });
+  }
+  return out;
+}
+/* a set's finished Dropbox videos as clients see them: among the photos when there is a YouTube link to play,
+   and, while downloads are on, in the download list whether or not they play. No zip holds them, so the list
+   is where a client finds them */
+function dropboxItems(gallery, set, unnamed = 0) {
+  const grid = [], list = [];
+  for (const u of q.upForSet.all(set.id)) {
+    if (u.status !== 'ready') continue;
+    const id = `dbx-${u.id}`, link = gallery.allow_download ? `dbx/${u.id}` : null;
+    const name = u.title || (link || !u.youtube_id ? `Video ${++unnamed}` : 'Video');
+    if (u.youtube_id) grid.push({ id, isImage: false, ratio: 16 / 9, dropbox: true, youtubeId: u.youtube_id,
+      thumb: `https://i.ytimg.com/vi/${u.youtube_id}/hqdefault.jpg`, title: name, download: link });
+    if (link) list.push({ id, title: name, bytes: u.bytes, href: link });
+  }
+  return { grid, list };
+}
+/* how many files each set's zip would hold, for the download chooser */
+async function zipCounts(sets) {
+  const out = {};
+  for (const st of sets) { try { out[st.id] = (await albumAssets(st.album_id)).length; } catch { out[st.id] = 0; } }
+  return out;
+}
+/* the gallery page's list, with each video marked; copies, so the cached album list is left as it was */
+async function forVisitors(list, albumIds) {
+  const out = [];
+  for (const a of list) if (a.isImage || !isDownloadOnly(a.id)) out.push(a.isImage ? a : withYoutube({ ...a, playbackOnly: isLargeVideo(await originalBytes(a.id, albumIds)) }));
   return out;
 }
 /* the total size of one of an asset's streams, read from a one-byte range request; 0 when it cannot be read */
@@ -1745,10 +1908,18 @@ async function galleryRoutes(req, res, gallery, rest, url) {
       list = (await allAssets(gallery)).filter(a => picked.has(a.id));
       if (gallery.sort_order === 'oldest') list.reverse();
       log(gallery, who.r, 'shared_view', null, req);
-      return json(res, 200, { setId: null, assets: await markPlaybackOnly(list, sets.map(s => s.album_id)) });
+      return json(res, 200, { setId: null, assets: await forVisitors(list, sets.map(s => s.album_id)) });
     }
     log(gallery, who.r, 'view', null, req);
-    return json(res, 200, { setId: set.id, assets: await markPlaybackOnly(list, [set.album_id]) });
+    const assets = await forVisitors(list, [set.album_id]);
+    const downloads = gallery.allow_download && !picked ? await downloadList(list, [set.album_id]) : null;
+    const outside = picked ? { grid: [], list: [] } : dropboxItems(gallery, set, (downloads || []).filter(d => /^Video \d+$/.test(d.title)).length);
+    return json(res, 200, { setId: set.id, assets: [...assets, ...outside.grid], zipSets: await zipCounts(sets),
+      dropboxCount: gallery.allow_download ? q.upReady.get(gallery.id).n : 0,
+      dropboxSets: gallery.allow_download ? Object.fromEntries(sets.map(s => [s.id, q.upForSet.all(s.id).filter(u => u.status === 'ready').length])) : {},
+      videoZips: gallery.allow_download && !picked ? videoZipsFor(sets) : {},
+      fullZip: gallery.allow_download && !picked ? await fullZipFor(gallery).then(z => z ? { href: `fzip/${z.id}`, bytes: z.bytes } : null) : null,
+      ...(downloads ? { downloads: [...downloads, ...outside.list] } : {}) });
   }
 
   if (rest === '/favourites/share' && req.method === 'POST') {
@@ -1773,11 +1944,41 @@ async function galleryRoutes(req, res, gallery, rest, url) {
       const b = await readJson(req);
       const id = String(b.assetId || '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json(res, 400, { error: 'bad_asset' });
-      if (!(await galleryHas(gallery, id))) return json(res, 404, { error: 'not_found' });
+      if (!(await galleryHas(gallery, id)) || (b.on !== false && isDownloadOnly(id))) return json(res, 404, { error: 'not_found' });
       if (b.on === false) q.favDel.run(who.r, id);
       else { q.favAdd.run(gallery.id, who.r, id); log(gallery, who.r, 'favourite', id, req); }
       return json(res, 200, { on: b.on !== false, count: q.favCount.get(who.r).n });
     }
+  }
+
+  /* the original of a video that is only in Dropbox: past the same gate as everything else, then a redirect to
+     a link that Dropbox lets die after four hours */
+  const far = rest.match(/^\/(dbx|vzip|fzip)\/(\d{1,12})$/);
+  if (far && (req.method === 'GET' || req.method === 'HEAD')) {
+    let u = null;
+    if (far[1] === 'dbx') {
+      const row = q.upGet.get(Number(far[2]));
+      if (row && row.status === 'ready' && row.gallery_id === gallery.id && setsOf(gallery).some(s => s.id === row.set_id)) u = row;
+    } else if (far[1] === 'fzip') {
+      const z = q.fzGet.get(Number(far[2]));
+      if (z && z.gallery_id === gallery.id && (await fullZipFor(gallery))?.id === z.id) u = z;
+    } else {
+      /* only the zip that matches the set as it is now */
+      const z = q.vzGet.get(Number(far[2])), set = z && setsOf(gallery).find(s => s.id === z.set_id);
+      if (set && videoZipFor(set)?.id === z.id) u = z;
+    }
+    if (!u) return json(res, 404, { error: 'not_found' });
+    if (!gallery.allow_download) return json(res, 403, { error: 'download_disabled' });
+    let to = null;
+    try { if (dropbox().configured) to = await dropbox().tempLink(u.path); }
+    catch (e) { console.error('dropbox link failed:', u.path, e.message); }
+    if (!to) {   /* the page goes straight to this address, so the answer is something a person can read */
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end('This video can\u2019t be downloaded right now. Please try again later.');
+    }
+    log(gallery, who.r, 'download', `${far[1]}-${u.id}`, req);
+    res.writeHead(302, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+    return res.end();
   }
 
   const img = rest.match(/^\/img\/([0-9a-f-]{36})$/i);
@@ -1787,6 +1988,8 @@ async function galleryRoutes(req, res, gallery, rest, url) {
       return json(res, 404, { error: 'not_found' });
     }
     const size = url.searchParams.get('size') || 'thumbnail';
+    /* a download-only video gives out its original and nothing else */
+    if (size !== 'original' && isDownloadOnly(img[1])) return json(res, 403, { error: 'download_only' });
     if (size === 'original' || size === 'web') {
       if (!gallery.allow_download) return json(res, 403, { error: 'download_disabled' });
       log(gallery, who.r, 'download', img[1], req);
@@ -1869,11 +2072,15 @@ async function galleryRoutes(req, res, gallery, rest, url) {
    that stops working after four hours. The copy is deleted CFG.dropboxKeepDays days after the gallery
    expires, or when the gallery or the video is removed. The original on the NAS is never touched. */
 const dbxCache = { sig: '', dbx: null };
+/* tests only: a stand-in Dropbox, and nowhere but this computer */
+const DBX_TEST = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DROPBOX_TEST_BASE || '') ? process.env.DROPBOX_TEST_BASE : '';
+const DBX_UPLOAD_BASE = DBX_TEST || 'https://content.dropboxapi.com';
 function dropbox() {
   const sig = `${CFG.dropboxKey}|${CFG.dropboxSecret}|${CFG.dropboxRefresh}`;
   if (dbxCache.sig !== sig || !dbxCache.dbx) {
     dbxCache.sig = sig;
-    dbxCache.dbx = createDropbox({ key: CFG.dropboxKey, secret: CFG.dropboxSecret, refresh: CFG.dropboxRefresh });
+    dbxCache.dbx = createDropbox({ key: CFG.dropboxKey, secret: CFG.dropboxSecret, refresh: CFG.dropboxRefresh,
+      ...(DBX_TEST ? { api: DBX_TEST, content: DBX_TEST, tokenUrl: `${DBX_TEST}/oauth2/token` } : {}) });
   }
   return dbxCache.dbx;
 }
@@ -1946,6 +2153,235 @@ async function dropboxSweep() {
       }
     }
   } finally { dbxBusy = false; }
+}
+
+/* ---- uploads the admin's browser sends straight to Dropbox ----
+   The server opens the session and, at the end, names the file and closes it. The browser only adds pieces. */
+const RESUME_MS = 6.5 * 86400_000;   /* Dropbox keeps an unfinished upload for seven days */
+const uploadDto = u => ({ id: u.id, title: u.title || '', youtubeId: u.youtube_id, fileName: u.file_name, bytes: u.bytes,
+  status: u.status === 'uploading' && Date.now() - u.started_at > RESUME_MS ? 'expired' : u.status });
+async function dropboxUploadRoutes(req, res, g, set, id, action) {
+  if (req.method === 'GET' && !id) return json(res, 200, { configured: dropbox().configured, uploads: q.upForSet.all(set.id).map(uploadDto) });
+  if (!originOk(req)) return json(res, 403, { error: 'Request came from somewhere else' });
+  const b = await readJson(req);
+  const title = String(b.title ?? '').trim().slice(0, 80) || null;
+  const wantsLink = String(b.youtube ?? '').trim();
+  const link = wantsLink ? youtubeId(wantsLink) : null;
+  if (wantsLink && !link) return json(res, 400, { error: 'Paste a YouTube video link' });
+
+  if (req.method === 'POST' && !id) {
+    if (!dropbox().configured) return json(res, 400, { error: 'Dropbox is not set up' });
+    const bytes = Number(b.bytes), fileName = String(b.fileName || '').slice(0, 255);
+    if (!fileName || !Number.isSafeInteger(bytes) || bytes <= 0) return json(res, 400, { error: 'Choose a video file' });
+    const key = createHash('sha256').update(JSON.stringify([fileName, bytes, Number(b.lastModified) || 0])).digest('hex');
+    const open = q.upOpen.get(set.id, key, Date.now() - RESUME_MS);
+    if (open) {
+      q.upEdit.run(title ?? open.title, link ?? open.youtube_id, open.id);
+      return json(res, 200, { id: open.id, sessionId: open.session_id, resume: true });
+    }
+    const sessionId = await dropbox().startSession();
+    const made = q.upIns.run(g.id, set.id, g.slug, set.name, title, link, key, fileName, bytes, sessionId, Date.now());
+    return json(res, 200, { id: Number(made.lastInsertRowid), sessionId, resume: false });
+  }
+
+  const u = id && q.upGet.get(id);
+  if (!u || u.set_id !== set.id) return json(res, 404, { error: 'not_found' });
+
+  if (req.method === 'PATCH' && !action) {
+    if (b.remove) q.upUnhook.run(u.id);   /* off the gallery; the file stays in Dropbox */
+    else q.upEdit.run(title, link, u.id);
+    return json(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && action === 'complete') {
+    if (u.status === 'ready') return json(res, 200, { ok: true });
+    /* an id of its own for each upload keeps same-named files apart, in a folder no gallery name can spell */
+    const path = `/_originals/${u.id}/${safeName(u.file_name)}`;
+    let meta;
+    try { meta = await dropbox().finishSession(u.session_id, u.bytes, path); }
+    catch (e) {
+      const offset = offsetFrom(e);
+      if (offset !== null) return json(res, 409, { error: 'The upload is not finished', offset });
+      /* the session may already be closed because an earlier answer was lost: look for the file */
+      try { meta = (await dropbox().fileInfo(path)).metadata; } catch { throw e; }
+    }
+    if (Number(meta?.size) !== u.bytes || !String(meta.path_lower || '').startsWith('/_originals/'))
+      return json(res, 502, { error: 'Dropbox did not confirm the whole file' });
+    q.upDone.run(meta.path_display || path, Date.now(), u.id);
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { error: 'not_found' });
+}
+
+/* ---- one zip of a set's videos ----
+   Each video is read from Dropbox and goes straight back as part of the zip: it passes through this
+   computer's connection once in each direction, and is never written to its disk. */
+function zipVideos(set) {
+  const used = new Set();
+  return q.upForSet.all(set.id).filter(u => u.status === 'ready').map((u, i) => {
+    /* the name clients see, never the file's own; the extension is the file's */
+    const ext = (/\.[A-Za-z0-9]{1,5}$/.exec(u.file_name)?.[0] || '.mp4').toLowerCase();
+    let base = safeName(u.title || `Video ${i + 1}`);
+    if (base.toLowerCase().endsWith(ext)) base = base.slice(0, -ext.length) || 'video';
+    let name = base + ext;
+    for (let n = 2; used.has(name.toLowerCase().replace(/\.[^.]+$/, '')) ; n++) name = `${base} (${n})${ext}`;
+    used.add(name.toLowerCase().replace(/\.[^.]+$/, ''));
+    return { u, name };
+  });
+}
+const zipSig = list => createHash('sha256').update(JSON.stringify(list.map(x => [x.u.id, x.u.bytes, x.name]))).digest('hex');
+/* the finished zip that still matches the set as it is now, if there is one */
+function videoZipFor(set) {
+  const list = zipVideos(set);
+  return list.length > 1 ? q.vzMatch.get(set.id, zipSig(list)) : undefined;
+}
+const videoZipsFor = sets => Object.fromEntries(sets.map(s => [s.id, videoZipFor(s)]).filter(([, z]) => z)
+  .map(([id, z]) => [id, { href: `vzip/${z.id}`, bytes: z.bytes, count: z.videos }]));
+
+/* a file's bytes, from `open(from)`. A long copy can drop, so a break is picked up from where it stopped */
+async function* wholeFile(open, size, progress) {
+  let got = 0;
+  for (let tries = 0; got < size; ) {
+    try {
+      const r = await open(got ? { headers: { range: `bytes=${got}-` } } : {});
+      if (r.status !== (got ? 206 : 200) || !r.body) throw new Error(`the source answered ${r.status}`);
+      const before = got;
+      for await (const chunk of r.body) { got += chunk.length; progress(chunk.length); yield chunk; }
+      if (got < size) { if (got > before) tries = 0; throw new Error('less than the whole file arrived'); }
+    } catch (e) {
+      if (++tries > 3) throw e;
+      await sleep(DBX_TEST ? 20 : 3000 * tries);
+    }
+  }
+}
+/* a Dropbox link lasts four hours, so each try asks for its own */
+const dropboxBytes = (u, progress) => wholeFile(async init => fetch(await dropbox().tempLink(u.path), init), u.bytes, progress);
+const immichBytes = (id, size, progress) => wholeFile(init => immich(`/api/assets/${id}/original`, init), size, progress);
+
+let zipJob = null;   /* { id, done, total }: one at a time, so the home connection is not shared out */
+async function buildVideoZip(job, set, list, path) {
+  try {
+    const files = list.map(x => ({ name: x.name, size: x.u.bytes, open: async () => dropboxBytes(x.u, n => { job.done += n; }) }));
+    await dropbox().upload(path, zipStream(files), { mode: 'add' });
+    const meta = (await dropbox().fileInfo(path)).metadata;
+    if (Number(meta?.size) !== zipLength(files)) throw new Error('Dropbox did not confirm the whole zip');
+    q.vzDone.run(path, Number(meta.size), Date.now(), job.id);
+    console.log(`video zip: ${path} (${Math.round(meta.size / 1048576)} MB)`);
+  } catch (e) {
+    console.error('video zip failed:', path, e.message);
+    q.vzFail.run(String(e.message).slice(0, 300), Date.now(), job.id);
+  } finally { zipJob = null; }
+}
+
+async function videoZipRoutes(req, res, g, set) {
+  const list = zipVideos(set);
+  if (req.method === 'GET') {
+    const last = q.vzLast.get(set.id), ready = videoZipFor(set);
+    const mine = zipJob && last && zipJob.kind === 'video' && zipJob.id === last.id;
+    const status = mine ? 'building' : ready ? 'ready' : !last ? 'none' : last.status === 'ready' ? 'stale' : 'failed';
+    return json(res, 200, { status, videos: list.length, busy: !!zipJob && !mine,
+      ...(mine ? { done: zipJob.done, total: zipJob.total } : {}),
+      ...(status === 'ready' ? { bytes: ready.bytes } : {}), ...(status === 'failed' ? { error: last.error } : {}) });
+  }
+  if (req.method !== 'POST') return json(res, 404, { error: 'not_found' });
+  if (!originOk(req)) return json(res, 403, { error: 'Request came from somewhere else' });
+  if (!dropbox().configured) return json(res, 400, { error: 'Dropbox is not set up' });
+  if (list.length < 2) return json(res, 400, { error: 'A video zip needs at least two finished Dropbox videos' });
+  if (zipJob) return json(res, 409, { error: 'Another video zip is being made. Try again when it has finished' });
+  const id = Number(q.vzIns.run(set.id, zipSig(list), list.length, Date.now()).lastInsertRowid);
+  /* a folder of its own per attempt, which no gallery name can spell */
+  const path = `/_videozips/${id}/${safeName(`${g.title} - ${set.name}`, 'videos')}.zip`;
+  zipJob = { kind: 'video', id, done: 0, total: list.reduce((n, x) => n + x.u.bytes, 0) };
+  buildVideoZip(zipJob, set, list, path);
+  return json(res, 202, { ok: true });
+}
+
+/* ---- one zip of the whole gallery ----
+   Offered only where a gallery holds videos that are only in Dropbox: otherwise the prepared and as-you-go
+   zips already hold everything. */
+async function gallerySnapshot(g, fresh = false) {
+  const parts = [];
+  for (const set of setsOf(g)) parts.push({ set, assets: await albumAssets(set.album_id, { fresh }), videos: zipVideos(set) });
+  const outside = parts.reduce((n, p) => n + p.videos.length, 0);
+  const files = parts.reduce((n, p) => n + p.assets.length + p.videos.length, 0);
+  /* what the zip is made of, whatever order it is shown in */
+  const sig = createHash('sha256').update(JSON.stringify(parts.map(p => [p.set.name, p.assets.map(a => a.id).sort(),
+    p.videos.map(x => [x.u.id, x.u.bytes, x.name])]))).digest('hex');
+  return { parts, outside, files, sig };
+}
+async function fullZipFor(g) {
+  try {
+    const s = await gallerySnapshot(g);
+    return s.outside ? q.fzMatch.get(g.id, s.sig) : undefined;
+  } catch (e) { console.error('full zip check failed:', e.message); return undefined; }   /* unsure is not offered */
+}
+const unique = (used, name) => {
+  const m = /^(.*?)(\.[^.]*)?$/.exec(name);
+  let out = name;
+  for (let n = 2; used.has(out.toLowerCase()); n++) out = `${m[1]} (${n})${m[2] || ''}`;
+  used.add(out.toLowerCase());
+  return out;
+};
+/* every file with its name in the zip and its exact size, which the zip has to know beforehand. With more
+   than one set, each set is a folder */
+async function galleryZipFiles(snapshot, job) {
+  const files = [], folders = new Set();
+  for (const p of snapshot.parts) {
+    const folder = snapshot.parts.length > 1 ? unique(folders, safeName(p.set.name, 'Set')) + '/' : '';
+    const used = new Set();
+    if (p.assets.length) {
+      albumSizes.delete(p.set.album_id);
+      await albumSizeMap(p.set.album_id);
+      const c = albumSizes.get(p.set.album_id);
+      for (const a of p.assets) {
+        let size = c.sizes.get(a.id) || 0, name = c.names.get(a.id) || '';
+        if (!size || !name) {
+          const d = await immichJson(`/api/assets/${a.id}`);
+          size = Number(d.exifInfo?.fileSizeInByte) || 0; name = name || d.originalFileName || '';
+        }
+        if (!size) throw new Error('Immich has no size for one of the files. Wait for it to finish processing, then try again');
+        files.push({ name: folder + unique(used, safeName(name, a.isImage ? 'photo.jpg' : 'video.mp4')), size,
+          open: async () => immichBytes(a.id, size, n => { job.done += n; }) });
+      }
+    }
+    for (const x of p.videos) files.push({ name: folder + unique(used, x.name), size: x.u.bytes,
+      open: async () => dropboxBytes(x.u, n => { job.done += n; }) });
+  }
+  return files;
+}
+async function buildGalleryZip(job, snapshot, path) {
+  try {
+    const files = await galleryZipFiles(snapshot, job);
+    job.total = files.reduce((n, f) => n + f.size, 0);
+    await dropbox().upload(path, zipStream(files), { mode: 'add' });
+    const meta = (await dropbox().fileInfo(path)).metadata;
+    if (Number(meta?.size) !== zipLength(files)) throw new Error('Dropbox did not confirm the whole zip');
+    q.fzDone.run(path, Number(meta.size), Date.now(), job.id);
+    console.log(`gallery zip: ${path} (${Math.round(meta.size / 1048576)} MB)`);
+  } catch (e) {
+    console.error('gallery zip failed:', path, e.message);
+    q.fzFail.run(String(e.message).slice(0, 300), Date.now(), job.id);
+  } finally { zipJob = null; }
+}
+async function galleryZipRoutes(req, res, g) {
+  if (req.method === 'POST' && !originOk(req)) return json(res, 403, { error: 'Request came from somewhere else' });
+  const snapshot = await gallerySnapshot(g, true);
+  if (req.method === 'GET') {
+    const last = q.fzLast.get(g.id), ready = snapshot.outside ? q.fzMatch.get(g.id, snapshot.sig) : undefined;
+    const mine = zipJob && last && zipJob.kind === 'full' && zipJob.id === last.id;
+    const status = mine ? 'building' : ready ? 'ready' : !last ? 'none' : last.status === 'ready' ? 'stale' : 'failed';
+    return json(res, 200, { status, videos: snapshot.outside, files: snapshot.files, busy: !!zipJob && !mine,
+      ...(mine ? { done: zipJob.done, total: zipJob.total } : {}),
+      ...(status === 'ready' ? { bytes: ready.bytes } : {}), ...(status === 'failed' ? { error: last.error } : {}) });
+  }
+  if (req.method !== 'POST') return json(res, 404, { error: 'not_found' });
+  if (!dropbox().configured) return json(res, 400, { error: 'Dropbox is not set up' });
+  if (!snapshot.outside) return json(res, 400, { error: 'This gallery has no videos kept in Dropbox, so Download all already holds everything' });
+  if (zipJob) return json(res, 409, { error: 'Another zip is being made. Try again when it has finished' });
+  const id = Number(q.fzIns.run(g.id, snapshot.sig, snapshot.files, Date.now()).lastInsertRowid);
+  zipJob = { kind: 'full', id, done: 0, total: 0 };
+  buildGalleryZip(zipJob, snapshot, `/_galleryzips/${id}/${safeName(g.title, 'gallery')}.zip`);
+  return json(res, 202, { ok: true });
 }
 
 /* the address to send a client to for this video, or null to serve it from here */
@@ -2844,19 +3280,66 @@ async function adminRoutes(req, res, path, url) {
 
   const am = path.match(/^\/api\/admin\/albums\/([0-9a-f-]{36})\/assets$/i);
   if (am) {
-    const list = await albumAssets(am[1], { fresh: true });
+    let list = await albumAssets(am[1], { fresh: true });
     if (url.searchParams.get('sort') === 'oldest') list.reverse();
-    /* file names and sizes, so the admin can sort its own view; a photo added since the cache was made refreshes it */
+    /* file names and sizes, so the admin can sort its own view; a photo added since the cache was made refreshes it.
+       They go on copies: the records are the cached ones a gallery's visitors are sent. */
     try {
       let c = albumSizes.get(am[1]);
       if (!c || list.some(a => !c.names.has(a.id))) { albumSizes.delete(am[1]); await albumSizeMap(am[1]); c = albumSizes.get(am[1]); }
-      for (const a of list) { a.name = c.names.get(a.id) || ''; a.size = c.sizes.get(a.id) || 0; }
+      list = list.map(a => ({ ...a, name: c.names.get(a.id) || '', size: c.sizes.get(a.id) || 0 }));
     } catch (e) { console.error('admin sort details failed', e.message); }
-    return json(res, 200, { assets: list });
+    return json(res, 200, { assets: list.map(withVideo) });
   }
 
   const im = path.match(/^\/api\/admin\/img\/([0-9a-f-]{36})$/i);
   if (im) return proxyImage(req, res, im[1], url.searchParams.get('size') || 'thumbnail');
+
+  /* a token for the admin page to send pieces with: only for a browser that signed in (not the API token), only
+     to a page on this site, limited to writing files, and gone within hours. It is never stored or logged */
+  if (path === '/api/admin/dropbox/token' && req.method === 'POST') {
+    if (!sessionOnly(req) || !req.headers.origin || !originOk(req) || !/^application\/json/.test(req.headers['content-type'] || ''))
+      return json(res, 403, { error: 'Sign in to the admin to upload' });
+    if (!dropbox().configured) return json(res, 400, { error: 'Dropbox is not set up' });
+    return json(res, 200, { ...await dropbox().scopedToken('files.content.write'), uploadBase: DBX_UPLOAD_BASE });
+  }
+  const fz = path.match(/^\/api\/admin\/galleries\/(\d+)\/full-zip$/);
+  if (fz) {
+    const g = q.gallById.get(Number(fz[1]));
+    return g ? galleryZipRoutes(req, res, g) : json(res, 404, { error: 'not_found' });
+  }
+  const vz = path.match(/^\/api\/admin\/galleries\/(\d+)\/sets\/(\d+)\/video-zip$/);
+  if (vz) {
+    const g = q.gallById.get(Number(vz[1])), set = g && setsOf(g).find(s => s.id === Number(vz[2]));
+    if (!set) return json(res, 404, { error: 'not_found' });
+    return videoZipRoutes(req, res, g, set);
+  }
+  const du = path.match(/^\/api\/admin\/galleries\/(\d+)\/sets\/(\d+)\/dropbox-uploads(?:\/(\d+))?(?:\/(complete))?$/);
+  if (du) {
+    const g = q.gallById.get(Number(du[1])), set = g && setsOf(g).find(s => s.id === Number(du[2]));
+    if (!set) return json(res, 404, { error: 'not_found' });
+    return dropboxUploadRoutes(req, res, g, set, Number(du[3] || 0), du[4]);
+  }
+
+  const vo = path.match(/^\/api\/admin\/videos\/([0-9a-f-]{36})\/options$/i);
+  if (vo && req.method === 'PUT') {
+    if (!originOk(req)) return json(res, 403, { error: 'Request came from somewhere else' });
+    const b = await readJson(req);
+    const title = String(b.title ?? '').trim().slice(0, 80);
+    q.voPut.run(vo[1], b.downloadOnly ? 1 : 0, title || null);
+    return json(res, 200, { downloadOnly: !!b.downloadOnly, title });
+  }
+
+  const yt = path.match(/^\/api\/admin\/videos\/([0-9a-f-]{36})\/youtube$/i);
+  if (yt && req.method === 'PUT') {
+    if (!originOk(req)) return json(res, 403, { error: 'Request came from somewhere else' });
+    const { url: link = '' } = await readJson(req);
+    if (typeof link === 'string' && !link.trim()) { q.ytDel.run(yt[1]); return json(res, 200, { youtubeId: null }); }
+    const id = youtubeId(link);
+    if (!id) return json(res, 400, { error: 'Paste a YouTube video link' });
+    q.ytPut.run(yt[1], id);
+    return json(res, 200, { youtubeId: id });
+  }
 
   /* the admin's preview of a large video says whether Immich has made its lighter copy yet */
   const vc = path.match(/^\/api\/admin\/video-copy\/([0-9a-f-]{36})$/i);
@@ -2993,7 +3476,7 @@ async function adminRoutes(req, res, path, url) {
         const set = sets.find(x => x.id === asked) || sets[0];
         const list = await albumAssets(set.album_id);
         if (g.sort_order === 'oldest') list.reverse();
-        return json(res, 200, { setId: set.id, assets: list });
+        return json(res, 200, { setId: set.id, assets: list.filter(a => a.isImage || !isDownloadOnly(a.id)) });
       }
       if (rest === '/favourites') return req.method === 'POST' ? json(res, 200, { on: true, count: 0 }) : json(res, 200, { ids: [], named: true });
       const im = rest.match(/^\/img\/([0-9a-f-]{36})$/i);
@@ -4132,6 +4615,8 @@ setInterval(() => runBackup(), 3600_000);
 
 /* Dropbox copies of gallery videos: look every ten minutes. A copy being uploaded when the server stopped is retried. */
 try { q.dbxStale.run(Date.now()); } catch {}
+try { q.vzStale.run(Date.now()); } catch {}
+try { q.fzStale.run(Date.now()); } catch {}
 setTimeout(() => dropboxSweep().catch(e => console.error('dropbox sweep:', e.message)), 120_000);
 setInterval(() => dropboxSweep().catch(e => console.error('dropbox sweep:', e.message)), 600_000);
 

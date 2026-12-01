@@ -22,24 +22,44 @@ export function safeName(name, fallback = 'video') {
   return n || fallback;
 }
 
+/* how far Dropbox really got, when it says an upload was continued from the wrong place; otherwise null */
+export function offsetFrom(e) {
+  const err = e?.body?.error, at = err?.lookup_failed ?? err;
+  return at?.['.tag'] === 'incorrect_offset' ? Number(at.correct_offset) : null;
+}
+
 export class DropboxError extends Error {
   constructor(message, status, body) { super(message); this.name = 'DropboxError'; this.status = status; this.body = body; }
 }
 
-export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)),
+  api = API, content = CONTENT, tokenUrl = TOKEN_URL }) {
   let cached = null;   /* { token, exp } */
   const configured = !!(key && secret && refresh);
+
+  async function grant(extra = {}) {
+    const r = await f(tokenUrl, {
+      method: 'POST',
+      headers: { authorization: 'Basic ' + Buffer.from(`${key}:${secret}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, ...extra }).toString(),
+    });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok || !b.access_token) throw new DropboxError(b.error_description || b.error || `Dropbox sign-in failed (${r.status})`, r.status, b);
+    return b;
+  }
+
+  /* a fresh short-lived token limited to `scope`, for handing to the admin's browser. Never cached, so the
+     server's own full token is left as it was */
+  async function scopedToken(scope) {
+    if (!configured) throw new DropboxError('Dropbox is not set up', 0);
+    const b = await grant({ scope });
+    return { token: b.access_token, expiresIn: Number(b.expires_in) || 14400 };
+  }
 
   async function token() {
     if (!configured) throw new DropboxError('Dropbox is not set up', 0);
     if (cached && cached.exp - 60_000 > now()) return cached.token;
-    const r = await f(TOKEN_URL, {
-      method: 'POST',
-      headers: { authorization: 'Basic ' + Buffer.from(`${key}:${secret}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }).toString(),
-    });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok || !b.access_token) throw new DropboxError(b.error_description || b.error || `Dropbox sign-in failed (${r.status})`, r.status, b);
+    const b = await grant();
     cached = { token: b.access_token, exp: now() + (Number(b.expires_in) || 14400) * 1000 };
     return cached.token;
   }
@@ -62,15 +82,28 @@ export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now,
   }
 
   /* a call with no argument must carry neither a body nor a content type */
-  const rpc = (route, arg) => call(`${API}/2/${route}`, arg === undefined
+  const rpc = (route, arg) => call(`${api}/2/${route}`, arg === undefined
     ? { method: 'POST' }
     : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(arg) });
-  const up = (route, arg, body) => call(`${CONTENT}/2/${route}`,
+  const up = (route, arg, body) => call(`${content}/2/${route}`,
     { method: 'POST', headers: { 'dropbox-api-arg': headerArg(arg), 'content-type': 'application/octet-stream' }, body });
+
+  /* one more piece of a session. A dropped connection is tried again: over an hour-long upload one is likely,
+     and if the piece had in fact arrived Dropbox says so by where it expects the next one */
+  async function append(session_id, offset, chunk) {
+    for (let i = 0; ; i++) {
+      try { await up('files/upload_session/append_v2', { cursor: { session_id, offset }, close: false }, chunk); return; }
+      catch (e) {
+        if (i && offsetFrom(e) === offset + chunk.length) return;
+        if (e instanceof DropboxError || i >= 4) throw e;
+        await sleep(2000 * 2 ** i);
+      }
+    }
+  }
 
   /* Put a stream at `path`. `stream` is a web ReadableStream; it is cut into chunks so a 20 GB
      video never sits in memory. Returns the number of bytes stored. */
-  async function upload(path, stream) {
+  async function upload(path, stream, { mode = 'overwrite' } = {}) {
     const reader = stream.getReader();
     let buf = [], have = 0, done = false;
     /* gather up to `want` bytes (or the end of the stream) */
@@ -88,7 +121,7 @@ export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now,
     }
     try {
       const first = await take(SINGLE_MAX);
-      const commit = { path, mode: 'overwrite', autorename: false, mute: true };
+      const commit = { path, mode, autorename: false, mute: true };
       if (done && have === 0) {                       /* it all fit in one go */
         await up('files/upload', commit, first);
         return first.length;
@@ -101,7 +134,7 @@ export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now,
           await up('files/upload_session/finish', { cursor: { session_id: s.session_id, offset }, commit }, chunk);
           return offset + chunk.length;
         }
-        await up('files/upload_session/append_v2', { cursor: { session_id: s.session_id, offset }, close: false }, chunk);
+        await append(s.session_id, offset, chunk);
         offset += chunk.length;
       }
     } finally {
@@ -129,9 +162,23 @@ export function createDropbox({ key, secret, refresh, f = fetch, now = Date.now,
     await rpc('files/move_v2', { from_path: from, to_path: to, autorename: false });
   }
 
+  /* for an upload the browser sends itself: the server opens the session, and the server alone closes it,
+     so the browser never chooses where the file lands. An existing file is never overwritten */
+  async function startSession() {
+    return (await (await up('files/upload_session/start', { close: false }, Buffer.alloc(0))).json()).session_id;
+  }
+  async function finishSession(id, offset, path) {
+    const commit = { path, mode: 'add', autorename: true, mute: true };
+    return (await up('files/upload_session/finish', { cursor: { session_id: id, offset }, commit }, Buffer.alloc(0))).json();
+  }
+  /* a temporary link, with what Dropbox says the file is */
+  async function fileInfo(path) {
+    return (await rpc('files/get_temporary_link', { path })).json();
+  }
+
   async function account() {
     return (await rpc('users/get_current_account')).json();
   }
 
-  return { configured, token, upload, tempLink, remove, move, account };
+  return { configured, token, scopedToken, upload, startSession, finishSession, fileInfo, tempLink, remove, move, account };
 }

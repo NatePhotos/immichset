@@ -103,6 +103,19 @@ button{font-family:inherit;cursor:pointer}
 .dlpop button:hover{background:var(--tile-bg)}
 .dlpop small{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.04em;margin-top:3px;text-transform:none}
 
+/* videos offered for download only: a plain list, so nobody expects them to play */
+#vdl{max-width:760px;margin:46px auto 10px;padding:0 20px}
+#vdl[hidden]{display:none}
+#vdl h2{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase}
+.vrow{display:flex;align-items:center;gap:14px;padding:15px 0;border-top:1px solid var(--line)}
+.vrow div{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
+.vrow small{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.vrow button{padding:11px 20px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;cursor:pointer}
+.vrow button:hover{border-color:var(--page-fg)}
+.vrow button:disabled{opacity:.5;cursor:default}
+#zippop{position:fixed;z-index:60;max-height:70vh;overflow-y:auto}
+#zippop button:disabled{opacity:.45;cursor:default}
+
 .cover-date[hidden]{display:none}
 .cover-date{margin-top:20px;font-size:clamp(10px,1.2vw,12px);letter-spacing:.3em;text-transform:uppercase;opacity:.95}
 .cover-cta{margin-top:40px;display:inline-block;padding:15px 44px;border:1px solid rgba(255,255,255,.75);background:transparent;color:#fff;font-size:11px;font-weight:500;letter-spacing:.26em;text-transform:uppercase;transition:background .3s,color .3s}
@@ -203,6 +216,8 @@ footer a:hover{color:var(--page-fg)}
   place-items:center;padding:62px 70px;touch-action:none;overflow:hidden}
 #lb img,#lb video{max-width:100%;max-height:100%;object-fit:contain;width:auto;height:auto}
 #lb video{width:100%;height:100%;background:#000}
+/* sized by the video's own shape, so the space around a tall or wide one can still be swiped */
+#lb iframe{width:100%;height:auto;max-height:100%;border:0;background:#000}
 #lb img{transform-origin:50% 50%;will-change:transform}
 #lb .bar{position:absolute;top:0;left:0;right:0;min-height:60px;display:flex;align-items:center;gap:8px;z-index:2;
   padding:env(safe-area-inset-top) calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));color:#fff;
@@ -217,6 +232,7 @@ footer a:hover{color:var(--page-fg)}
 @media(max-width:700px){
   #lb .stage{padding:calc(60px + env(safe-area-inset-top)) 8px calc(86px + env(safe-area-inset-bottom))}
   .nav{display:none}
+  #lb.yt .nav{display:grid;top:auto;bottom:calc(92px + env(safe-area-inset-bottom));transform:none;z-index:2;width:44px;height:44px}
 }
 #lb .mbar{position:absolute;left:0;right:0;bottom:0;min-height:74px;display:none;align-items:center;justify-content:center;gap:10px;z-index:2;
   padding-bottom:env(safe-area-inset-bottom);background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.6))}
@@ -249,7 +265,7 @@ footer a:hover{color:var(--page-fg)}
 .pcancel:hover{color:var(--page-fg);border-color:var(--page-fg)}
 .pgo{display:none;margin:24px 8px 0 0;padding:11px 26px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font-size:10.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase}
 #prog.ready .pgo{display:inline-block}
-#prog.ready .pbar{display:none}
+#prog.ready .pbar,#prog.started .pbar{display:none}
 .pgo+.pcancel{margin-top:24px}
 
 /* ---------- share ---------- */
@@ -330,6 +346,7 @@ footer a:hover{color:var(--page-fg)}
   </header>
 
   <div id="grid"></div>
+  <section id="vdl" hidden></section>
 
   <footer>
     <div id="footMark"></div>
@@ -426,7 +443,17 @@ function progOpen(title, msg, onCancel){
   $("prog").classList.add("on");
   $("progCancel").onclick = function(){ if (onCancel) onCancel(); progClose(); };
 }
-function progClose(){ $("prog").classList.remove("on", "ready"); $("progCancel").onclick = null; $("progGo").onclick = null; }
+function progClose(){ $("prog").classList.remove("on", "ready", "started"); $("progCancel").textContent = "Cancel"; $("progCancel").onclick = null; $("progGo").onclick = null; }
+/* stays until closed: a big zip can be a while appearing among the browser's downloads */
+function progStarted(){
+  $("prog").classList.remove("ready"); $("prog").classList.add("started");
+  $("progTitle").textContent = "Download started";
+  $("progMsg").textContent = "A large file can take a minute to appear in your browser\u2019s downloads.";
+  $("progStat").textContent = "";
+  $("progGo").onclick = null;
+  $("progCancel").textContent = "Close";
+  $("progCancel").onclick = progClose;
+}
 function progSet(loaded, total){
   var bar = document.querySelector(".pbar");
   if (total > 0){
@@ -737,6 +764,12 @@ function loadGallery(setId){
     if (r.status === 401) { var g = r.body && r.body.gate; return showGate(g || "email"); }
     if (!r.ok) return fail("Couldn't load photos","Something went wrong loading this gallery. Please try again shortly.");
     assets = (r.body && r.body.assets) || [];
+    downloads = (r.body && r.body.downloads) || [];
+    zipSets = (r.body && r.body.zipSets) || {};
+    dropboxCount = (r.body && r.body.dropboxCount) || 0;
+    dropboxSets = (r.body && r.body.dropboxSets) || {};
+    videoZips = (r.body && r.body.videoZips) || {};
+    fullZip = (r.body && r.body.fullZip) || null;
     curSet = (r.body && r.body.setId) || null;
     loadFavs(function(){
       render();
@@ -797,6 +830,39 @@ function sharpenCover(){
 }
 window.addEventListener("orientationchange", function(){ setTimeout(fitCover, 250); });
 
+var dropboxCount = 0, dropboxSets = {};  /* videos kept only in Dropbox, which no zip holds: in all, and by set */
+var wantList = false;                /* the client chose a set whose videos are in the list: show it once drawn */
+function showList(){
+  var box = $("vdl");
+  if (!box.hidden) box.scrollIntoView({behavior:"smooth", block:"center"});
+}
+var videoZips = {};                  /* by set: one ready-made zip of that set's videos */
+var fullZip = null;                  /* a ready-made zip of the whole gallery */
+var downloads = [], zipSets = {};   /* download-only videos in this set; how many files each set's zip holds */
+function length(s){
+  var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? h + " hr " + m + " min" : m ? m + " min" : s + " sec";
+}
+function size(n){ return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : mb(n); }
+function drawDownloads(){
+  var box = $("vdl"), list = favOnly || SHARED || (link && link.allowDownload === false) ? [] : downloads;
+  box.hidden = !list.length;
+  box.innerHTML = !list.length ? "" : "<h2>Video downloads</h2>" + list.map(function(d, i){
+    var facts = [d.seconds ? length(d.seconds) : "", d.bytes ? size(d.bytes) : ""].filter(Boolean).join(", ");
+    return '<div class="vrow"><div>' + esc(d.title) + (facts ? "<small>" + facts + "</small>" : "")
+      + '</div><button type="button" data-i="' + i + '" aria-label="Download ' + esc(d.title) + '">Download</button></div>';
+  }).join("");
+  box.onclick = function(ev){
+    var b = ev.target.closest("button"); if (!b || b.disabled) return;
+    /* Dropbox takes a few seconds to answer, and a second tap on another video would cancel the first */
+    var buttons = [].slice.call(box.querySelectorAll("button")), label = b.textContent;
+    buttons.forEach(function(x){ x.disabled = true; });
+    b.textContent = "Starting\u2026";
+    toast("Starting your download. Check your browser\u2019s downloads");
+    setTimeout(function(){ buttons.forEach(function(x){ x.disabled = false; }); b.textContent = label; }, 8000);
+    dlVideo(list[Number(b.dataset.i)]);
+  };
+}
 function shown(){
   view = favOnly ? assets.filter(function(a){ return favs[a.id]; }) : assets.slice();
   return view;
@@ -828,7 +894,8 @@ function render(){
   var n = shown().length;
   $("hCount").textContent = n + (n===1 ? " Photo" : " Photos");
 
-  var coverSrc = (link && link.cover) || (assets[0] ? imgUrl(assets[0].id, "preview") : null);
+  var own = assets.filter(function(a){ return !a.dropbox; })[0];      /* a Dropbox video has no picture here */
+  var coverSrc = (link && link.cover) || (own ? imgUrl(own.id, "preview") : assets[0] ? assets[0].thumb : null);
   var coverLow = link && link.coverSmall;
   if (coverSrc){
     /* where to hold the crop when the cover does not match the shape of the screen */
@@ -974,7 +1041,7 @@ function makeCell(a, w, h){
   if (bg) c.style.background = bg;
   var im = document.createElement("img");
   im.decoding = "async"; im.alt = "";
-  im.dataset.src = imgUrl(a.id, "thumbnail");
+  im.dataset.src = a.thumb || imgUrl(a.id, "thumbnail");
   im.addEventListener("load", function(){ im.classList.add("in"); });
   c.appendChild(im);
   io.observe(im);
@@ -988,7 +1055,7 @@ function makeCell(a, w, h){
   hb.setAttribute("aria-label", "Favourite");
   hb.innerHTML = HEART;
   hb.addEventListener("click", function(ev){ ev.stopPropagation(); toggleFav(a.id, hb); });
-  if (!SHARED) c.appendChild(hb);
+  if (!SHARED && !a.dropbox) c.appendChild(hb);
   c.addEventListener("click", function(){ open(Number(c.dataset.idx)); });
   return c;
 }
@@ -997,6 +1064,9 @@ function layout(){
   var host = $("grid");
   pending = [];
   host.innerHTML = "";
+  drawDownloads();
+  if (wantList){ wantList = false; setTimeout(showList, 350); }
+  if (!shown().length && !favOnly && downloads.length){ host.className = ""; return; }   /* the list below is the content */
   if (!shown().length){
     host.innerHTML = favOnly
       ? '<div class="msg" style="margin:90px auto"><h2>No favourites yet</h2><p>Tap the heart on a photo to build your list.</p></div>'
@@ -1102,6 +1172,8 @@ function open(i){
 }
 function close(){
   stopSlides(); vqSeq++; vqMenuClose();
+  /* taken out at once: left for the fade, a YouTube video would go on sounding */
+  var f = $("lbStage").querySelector("iframe"); if (f) f.remove();
   $("lb").classList.remove("vis");
   setTimeout(function(){ $("lb").classList.remove("on"); $("lbStage").innerHTML=""; document.body.classList.remove("lb-open"); }, 260);
   unlockScroll();
@@ -1112,6 +1184,18 @@ function close(){
     if (r.top < 0 || r.bottom > vh) window.scrollTo(0, Math.max(0, window.scrollY + r.top + r.height / 2 - vh / 2));
   }
 }
+/* a video with a YouTube link plays in YouTube's own player, which picks the quality to suit the connection */
+var YT_ID = /^[A-Za-z0-9_-]{11}$/;
+function ytFrame(a){
+  var f = document.createElement("iframe");
+  f.title = "Video";
+  f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  f.allowFullscreen = true;
+  f.referrerPolicy = "strict-origin-when-cross-origin";      /* YouTube refuses to play without a referrer */
+  f.style.aspectRatio = a.ratio || 16 / 9;
+  f.src = "https://www.youtube-nocookie.com/embed/" + a.youtubeId + "?autoplay=1&playsinline=1&rel=0";
+  return f;
+}
 function show(){
   var a = view[cur]; if (!a) return;
   lbZoomReset(false);
@@ -1119,6 +1203,8 @@ function show(){
   $("lbFav").classList.toggle("on", !!favs[a.id]);
   var st = $("lbStage"); st.innerHTML = "";
   vqMenuClose(); $("lbQ").classList.remove("on");
+  $("lb").classList.remove("yt");
+  $("lbFav").style.display = SHARED || a.dropbox ? "none" : "";
   if (a.isImage){
     var im = document.createElement("img");
     im.src = imgUrl(a.id, "thumbnail");
@@ -1131,6 +1217,10 @@ function show(){
       var b = view[(j + view.length) % view.length];
       if (b && b.isImage) { var pf = new Image(); pf.src = imgUrl(b.id, "preview"); }
     });
+  } else if (YT_ID.test(a.youtubeId || "")) {
+    vqSeq++;                               /* a connection test still running for the last video is dropped */
+    $("lb").classList.add("yt");
+    st.appendChild(ytFrame(a));
   } else {
     var v = document.createElement("video");
     /* both streams support range requests, so a video starts and seeks instead of pulling the
@@ -1265,6 +1355,8 @@ var lbZoomReset = function(){};
   var lastTap = 0, moved = false;
 
   function img(){ return stage.querySelector("img"); }
+  /* a photo, or the space around a YouTube player (touches on the player itself stay with YouTube) */
+  function swipeable(){ return img() || stage.querySelector("iframe"); }
   function paint(anim){
     var im = img(); if (!im) return;
     im.style.transition = anim ? "transform .2s" : "";
@@ -1296,8 +1388,8 @@ var lbZoomReset = function(){};
   }
 
   stage.addEventListener("touchstart", function(e){
-    if (!img()) return;                                  /* video keeps its own controls */
-    if (e.touches.length === 2){
+    if (!swipeable()) return;                            /* video keeps its own controls */
+    if (e.touches.length === 2 && img()){
       mode = "pinch"; moved = true;
       d0 = gap(e); s0 = sc;
       var c = centre();
@@ -1315,7 +1407,7 @@ var lbZoomReset = function(){};
   }, {passive:true});
 
   stage.addEventListener("touchmove", function(e){
-    if (!img()) return;
+    if (!swipeable()) return;
     if (mode === "pinch" && e.touches.length === 2){
       var k = gap(e) / (d0 || 1);
       var next = Math.max(1, Math.min(MAX, s0 * k));
@@ -1340,7 +1432,7 @@ var lbZoomReset = function(){};
   $("lb").addEventListener("touchmove", function(e){ if (e.cancelable) e.preventDefault(); }, {passive:false});
 
   stage.addEventListener("touchend", function(e){
-    if (!img()){ mode = null; return; }
+    if (!swipeable()){ mode = null; return; }
     if (mode === "pinch"){
       if (sc <= 1.03) reset(true); else paint();
       mode = e.touches.length ? "pan" : null;
@@ -1351,7 +1443,7 @@ var lbZoomReset = function(){};
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { mode = null; return step(dx < 0 ? 1 : -1); }
     }
     /* double tap toggles a close look, centred where the finger landed */
-    if (!moved && e.changedTouches.length){
+    if (!moved && e.changedTouches.length && img()){
       var now = Date.now();
       if (now - lastTap < 300){
         if (sc > 1) reset(true);
@@ -1383,6 +1475,7 @@ function syncViewport(){
 /* ---------- slideshow ---------- */
 function startSlides(){
   if (slideTimer) return stopSlides();
+  if (!view.length) return;
   if (!$("lb").classList.contains("on")) open(0);
   slideTimer = setInterval(function(){ step(1); }, 3800);
   toast("Slideshow started");
@@ -1494,6 +1587,10 @@ function dlOne(size){
    .jpg. There is one choice, the file itself, and it goes straight to the browser's own
    downloader - a video can be a gigabyte, too much to hold in the page's memory as a blob. */
 function dlVideo(a){
+  /* only in Dropbox: go to the app's address for it, which sends the browser on to Dropbox. No download
+     attribute, so if Dropbox is down the explanation is shown rather than saved as a file */
+  var far = a.href || (a.dropbox && a.download);
+  if (far){ window.location.assign(BASE + "/" + far); return; }
   var el = document.createElement("a");
   el.href = imgUrl(a.id, "original") + "&via=dropbox"; el.download = "";
   document.body.appendChild(el); el.click(); el.remove();
@@ -1527,6 +1624,7 @@ $("mDl").addEventListener("click", function(){ dlMenu($("mDl")); });
 /* mobile: Web Share API -> iOS share sheet -> Save Image */
 function shareOne(){
   var a = view[cur]; if (!a) return;
+  if (a.dropbox) return dlVideo(a);
   /* The share sheet needs the whole file as a blob in memory. A long video is a gigabyte, which
      is more than a phone tab survives (it shows "Can't open this page"), so a big one goes to the
      browser's own downloader instead and the person adds it to Photos from Files. */
@@ -1585,9 +1683,62 @@ function startLink(url){
   document.body.appendChild(el); el.click(); el.remove();
 }
 $("btnAll").addEventListener("click", function(){
-  if (!view.length || $("btnAll").hasAttribute("disabled")) return;
+  if ($("btnAll").hasAttribute("disabled")) return;
+  if (SHARED || favOnly) { if (view.length) startZip(SHARED ? "?picks=" + SHARED : "?picks=1"); return; }
   var sets = (link && link.sets) || [];
-  var qs = SHARED ? "?picks=" + SHARED : favOnly ? "?picks=1" : (sets.length > 1 && curSet ? "?set=" + encodeURIComponent(curSet) : "");
+  var zippable = sets.some(function(s){ return zipSets[s.id]; });
+  if (!zippable && !dropboxCount) return;
+  if (sets.length > 1) chooseZip(sets);
+  else if (fullZip) startVideoZip(fullZip);
+  else if (!zippable && videoZips[sets[0] && sets[0].id]) startVideoZip(videoZips[sets[0].id]);
+  else if (!zippable){ toast("Download each video under Video downloads"); showList(); }
+  else { if (dropboxCount) toast("Videos are under Video downloads"); startZip(""); }
+});
+function startVideoZip(z){
+  toast("Starting your download");
+  dlVideo(z);
+}
+/* with more than one set, ask which: one of them, or all of them in a single file */
+function chooseZip(sets){
+  var old = $("zippop"); if (old){ old.remove(); return; }
+  function count(n){ return n + (n === 1 ? " file" : " files"); }
+  function row(label, n, qs){
+    return '<button type="button" data-qs="' + qs + '"' + (n ? "" : " disabled") + ">" + esc(label) + "<small>" + count(n) + "</small></button>";
+  }
+  /* a set with nothing to zip but videos to download takes the client to them instead */
+  function setRowFor(s){
+    var n = zipSets[s.id] || 0, v = dropboxSets[s.id] || 0, z = videoZips[s.id];
+    if (!n && z) return '<button type="button" data-video-zip="' + s.id + '">' + esc(s.name) + "<small>" + size(z.bytes) + "</small></button>";
+    if (n || !v) return row(s.name, n, "?set=" + s.id);
+    return '<button type="button" data-list="' + s.id + '">' + esc(s.name) + "<small>" + v + (v === 1 ? " video" : " videos") + "</small></button>";
+  }
+  var total = sets.reduce(function(t, s){ return t + (zipSets[s.id] || 0); }, 0);
+  var m = document.createElement("div");
+  m.id = "zippop"; m.className = "dlpop";
+  m.innerHTML = sets.map(setRowFor).join("")
+    /* only offered when it really is everything: with videos kept in Dropbox that takes the ready-made zip */
+    + (fullZip ? '<button type="button" data-full-zip="1">' + (sets.length === 2 ? "Both" : "Everything") + "<small>" + size(fullZip.bytes) + "</small></button>"
+      : total && !dropboxCount ? row(sets.length === 2 ? "Both" : "Everything", total, "") : "");
+  document.body.appendChild(m);
+  var r = $("btnAll").getBoundingClientRect();
+  m.style.top = (r.bottom + 8) + "px";
+  m.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
+  function shut(){ m.remove(); document.removeEventListener("click", away, true); window.removeEventListener("scroll", shut); }
+  function away(ev){ if (!ev.target.closest("#zippop")){ shut(); if (ev.target.closest("#btnAll")) ev.stopPropagation(); } }
+  document.addEventListener("click", away, true);
+  window.addEventListener("scroll", shut, {passive:true});
+  m.onclick = function(ev){
+    var b = ev.target.closest("button"); if (!b || b.disabled) return;
+    shut();
+    if (b.dataset.videoZip) return startVideoZip(videoZips[b.dataset.videoZip]);
+    if (b.dataset.fullZip) return startVideoZip(fullZip);
+    var to = Number(b.dataset.list || 0);
+    if (!to) return startZip(b.dataset.qs);
+    if (to === curSet) return showList();
+    wantList = true; loadGallery(to);
+  };
+}
+function startZip(qs){
   var ticket = null, timer = null, stopped = false, tries = 0;
 
   function end(){ stopped = true; clearTimeout(timer); progClose(); }
@@ -1615,19 +1766,19 @@ $("btnAll").addEventListener("click", function(){
     }
   }
   function ready(info){
-    end();
-    toast("Your download is starting \u2014 check your browser\u2019s downloads list");
+    stopped = true; clearTimeout(timer);
     startLink(BASE + "/" + info.url);
+    progStarted();
   }
   function handle(info){
     if (stopped) return;
     ticket = info.ticket;
     if (info.state === "ready"){
-      /* the browser only allows a download from a real tap, so after a wait we ask for one */
-      if (tries === 0) return ready(info);
+      /* a browser may silently ignore a download the page starts after waiting on the server, so it
+         always starts from a real tap */
       $("prog").classList.add("ready");
       $("progTitle").textContent = "Your download is ready";
-      $("progMsg").textContent = info.bytes ? "About " + mb(info.bytes) + ". Tap to start it." : "Tap to start it.";
+      $("progMsg").textContent = info.bytes ? "About " + size(info.bytes) + ". Tap to start it." : "Tap to start it.";
       $("progStat").textContent = "";
       $("progGo").onclick = function(){ ready(info); };
       return;
@@ -1655,7 +1806,7 @@ $("btnAll").addEventListener("click", function(){
 
   progOpen("Preparing your download", "Checking on your download\u2026", cancel);
   post();
-});
+}
 
 (function(){
   var b = document.getElementById("toTop"), on = false;

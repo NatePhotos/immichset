@@ -253,6 +253,8 @@ td{padding:11px 10px;border-bottom:1px solid var(--line)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);background:#111;color:#fff;padding:13px 22px;
   font-size:12px;letter-spacing:.07em;z-index:60;opacity:0;pointer-events:none;transition:.26s;max-width:88vw;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+/* over an open photo preview, above its own controls */
+body:has(.lbx) #toast{z-index:90;bottom:116px;border:1px solid rgba(255,255,255,.3)}
 #toast.act{pointer-events:auto}
 #toast button{background:none;border:none;color:#fff;font:inherit;text-decoration:underline;
   text-underline-offset:3px;cursor:pointer;margin-left:14px;padding:0}
@@ -306,6 +308,19 @@ td{padding:11px 10px;border-bottom:1px solid var(--line)}
 .lbxbar{position:absolute;left:0;right:0;bottom:0;padding:16px 18px;display:flex;gap:14px;align-items:center;
   justify-content:center}
 .lbxbar .n{color:rgba(255,255,255,.62);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.lbxyt{position:absolute;left:0;right:0;bottom:60px;display:flex;gap:8px;justify-content:center;padding:0 18px}
+.dbxrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.dbxrow input[type=text]{flex:1 1 180px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:transparent;color:inherit;font-size:13px}
+.dbxname{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.dbxname small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.lbxyt[hidden]{display:none}
+.lbxyt{flex-wrap:wrap;align-items:center}
+.lbxyt [hidden]{display:none}
+.lbxyt label{display:flex;gap:8px;align-items:center;color:rgba(255,255,255,.72);font-size:12px}
+.lbxyt select{padding:7px 8px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:#1b1b1b;color:#fff;font:inherit;font-size:13px}
+.lbxyt input{width:min(360px,70vw);padding:8px 11px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:transparent;color:#fff;font:inherit;font-size:13px}
+.lbxyt button{padding:8px 14px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:transparent;color:#fff;font:inherit;font-size:12.5px;cursor:pointer}
+.lbxyt button:hover{background:rgba(255,255,255,.16)}
 .lbdots{width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:transparent;
   color:#fff;font-size:17px;line-height:32px;padding:0;cursor:pointer}
 .lbdots:hover{background:rgba(255,255,255,.16)}
@@ -1505,6 +1520,174 @@ function upDone(){
 }
 
 /* ---------- one set: its photos, and everything you can do to them ---------- */
+/* ---------- videos sent straight to Dropbox ----------
+   The pieces go from this browser to Dropbox with a short-lived token, which is kept only in this variable's
+   scope while a file is on its way. The server opens the upload, and names and checks the finished file. */
+var DBX_PIECE = 32 * 1048576;                       /* a multiple of 4 MiB, and under Dropbox's 150 MiB */
+var DBXUP = null;                                   /* the one upload under way */
+window.addEventListener("beforeunload", function(e){ if (DBXUP) { e.preventDefault(); e.returnValue = ""; } });
+
+function dbxPiece(base, token, sessionId, offset, blob, progress){
+  return new Promise(function(done){
+    var x = new XMLHttpRequest();
+    x.open("POST", base + "/2/files/upload_session/append_v2");
+    x.setRequestHeader("Authorization", "Bearer " + token);
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.setRequestHeader("Dropbox-API-Arg", JSON.stringify({ cursor: { session_id: sessionId, offset: offset }, close: false }));
+    x.upload.onprogress = function(e){ progress(offset + e.loaded); };
+    x.onload = function(){ var b = null; try { b = JSON.parse(x.responseText); } catch (e) {} done({ status: x.status, body: b, text: x.responseText }); };
+    x.onerror = x.ontimeout = function(){ done({ status: 0 }); };
+    x.send(blob);
+  });
+}
+async function dbxSend(path, file, fields, say){
+  var made = await post(path, Object.assign({ fileName: file.name, bytes: file.size, lastModified: file.lastModified }, fields));
+  if (!made.ok) throw new Error((made.body && made.body.error) || "Couldn't start the upload");
+  var job = made.body, access = null;
+  async function signIn(){
+    var r = await post("/dropbox/token", {});
+    if (!r.ok) throw new Error((r.body && r.body.error) || "Couldn't get permission to upload");
+    access = r.body;
+  }
+  function progress(n){ say("Uploading " + Math.floor(n / file.size * 100) + "% of " + mb(file.size)); }
+  await signIn();
+  /* on a resume, an empty piece at the start makes Dropbox say how far it really got */
+  var offset = 0, probe = !!job.resume, trouble = 0, resumed = false;
+  while (probe || offset < file.size){
+    var r = await dbxPiece(access.uploadBase, access.token, job.sessionId, offset,
+      probe ? new Blob([]) : file.slice(offset, offset + DBX_PIECE), probe ? function(){} : progress);
+    var right = r.body && r.body.error && r.body.error[".tag"] === "incorrect_offset" ? r.body.error.correct_offset : null;
+    if (r.status === 200){ if (!probe) offset = Math.min(file.size, offset + DBX_PIECE); probe = false; trouble = 0; }
+    else if (right !== null){
+      offset = right; probe = false;
+      if (resumed && ++trouble > 5) throw new Error("Dropbox and this browser disagree about the upload");
+      resumed = true;
+    }
+    else if (r.status === 401 && trouble++ < 2) await signIn();
+    else if ((r.status === 0 || r.status === 429 || r.status >= 500) && trouble++ < 6){
+      say("Connection trouble, trying again…");
+      await new Promise(function(ok){ setTimeout(ok, 2000 * Math.pow(2, trouble)); });
+    }
+    else throw new Error(r.status ? "Dropbox refused the upload (" + r.status + " " + String(r.text || "").slice(0, 120) + ")" : "The upload was interrupted");
+  }
+  say("Checking the file with Dropbox…");
+  var end = await post(path + "/" + job.id + "/complete", {});
+  if (!end.ok) throw new Error((end.body && end.body.error) || "Dropbox didn't confirm the file");
+}
+
+function dbxSection(galleryId, setId, offer){
+  var path = "/galleries/" + galleryId + "/sets/" + setId + "/dropbox-uploads";
+  var here = function(){ var box = $("dbxbox"); return box && box.dataset.set === String(setId) ? box : null; };
+  $("dbxbox").dataset.set = String(setId);
+  var formOpen = false, rows = [], configured = false, zip = null, zipTimer = null;
+  var whole = null, fullPath = "/galleries/" + galleryId + "/full-zip";
+  /* asked again every few seconds while a zip is being made; the text fields are left alone unless it changed */
+  function loadZip(){
+    clearTimeout(zipTimer);
+    Promise.all([api(path.replace(/dropbox-uploads$/, "video-zip")), api(fullPath)]).then(function(r){
+      if (!here()) return;
+      var next = r.map(function(x, i){ return x.ok ? x.body : i ? whole : zip; });
+      var changed = JSON.stringify([zip, whole]) !== JSON.stringify(next);
+      zip = next[0]; whole = next[1];
+      if (changed && !(document.activeElement && here().contains(document.activeElement) && document.activeElement.tagName === "INPUT")) draw();
+      if ((zip && zip.status === "building") || (whole && whole.status === "building")) zipTimer = setTimeout(loadZip, 4000);
+    });
+  }
+  function load(){
+    api(path).then(function(r){
+      if (!r.ok || !here()) return;
+      rows = r.body.uploads; configured = r.body.configured;
+      if (configured) offer(function(){ formOpen = true; draw(); });
+      draw();
+      loadZip();
+    });
+  }
+  function draw(){
+    var box = here(); if (!box) return;
+    var busy = DBXUP && DBXUP.path === path;
+    if (!rows.length && !formOpen && !busy && !(whole && whole.videos)){ box.innerHTML = ""; return; }
+    var h = '<h3 class="sec">Dropbox videos</h3><p class="hint">Stored only in Dropbox, so keep your own backup. The app never deletes these files.</p>';
+    if (formOpen && !busy)
+      h += '<div class="dbxrow"><input type="file" id="dbxFile" accept="video/*,.mkv,.mts,.m2ts" aria-label="Video file">'
+        + '<input type="text" id="dbxTitle" maxlength="80" placeholder="Name clients see" aria-label="Name clients see">'
+        + '<input type="text" id="dbxYt" placeholder="YouTube link (optional)" aria-label="YouTube link">'
+        + '<button class="btn sm" id="dbxGo">Upload</button><button class="btn sm ghost" id="dbxNo">Cancel</button></div>';
+    if (busy) h += '<p class="dbxrow" id="dbxState" role="status">' + esc(DBXUP.text) + '</p>';
+    h += rows.map(function(u, i){
+      var state = u.status === "ready" ? "Ready" : u.status === "expired" ? "Expired. Upload the file again"
+        : "Not finished. Choose the same file again to resume";
+      return '<div class="dbxrow" data-i="' + i + '"><span class="dbxname">' + esc(u.fileName) + '<small>' + mb(u.bytes) + " · " + state + '</small></span>'
+        + '<input type="text" class="dbxT" maxlength="80" value="' + esc(u.title) + '" placeholder="Name clients see" aria-label="Name clients see">'
+        + '<input type="text" class="dbxY" value="' + (u.youtubeId ? "https://youtu.be/" + esc(u.youtubeId) : "") + '" placeholder="YouTube link (optional)" aria-label="YouTube link">'
+        + '<button class="btn sm ghost" data-do="save">Save</button><button class="btn sm ghost" data-do="remove">Remove from gallery</button></div>';
+    }).join("");
+    var ready = rows.filter(function(u){ return u.status === "ready"; }).length;
+    if (zip && (ready > 1 || zip.status === "building")){
+      var building = zip.status === "building";
+      var text = building ? "Making the video zip: " + Math.floor(Math.min(99, zip.done / zip.total * 100)) + "% of the videos copied. You can leave this page."
+        : zip.status === "ready" ? "Video zip ready (" + mb(zip.bytes) + "). Clients can download all these videos in one tap."
+        : zip.status === "stale" ? "The videos or their names changed, so clients no longer see the old zip. It is still in your Dropbox."
+        : zip.status === "failed" ? "The video zip wasn't made: " + (zip.error || "something went wrong")
+        : "One zip lets clients download all these videos in one tap. Making it sends every video through your home connection, down and back up, once.";
+      h += '<div class="dbxrow"><span class="dbxname" role="status">' + esc(text) + '</span>'
+        + (building || zip.status === "ready" ? "" : '<button class="btn sm" id="dbxZip"' + (zip.busy ? " disabled" : "") + '>'
+          + (zip.status === "none" ? "Make video zip" : zip.status === "stale" ? "Remake video zip" : "Try again") + '</button>') + '</div>';
+    }
+    if (whole && whole.videos){
+      var making = whole.status === "building";
+      var line = making ? "Making the full gallery zip" + (whole.total ? ": " + Math.floor(Math.min(99, whole.done / whole.total * 100)) + "%" : "…")
+        : whole.status === "ready" ? "Full gallery zip ready (" + mb(whole.bytes) + ")"
+        : whole.status === "stale" ? "The gallery changed, so clients no longer see the old full gallery zip"
+        : whole.status === "failed" ? "The full gallery zip wasn't made: " + (whole.error || "something went wrong")
+        : "Full gallery zip: every photo and video in one download. Making it sends the whole gallery to Dropbox";
+      h += '<div class="dbxrow"><span class="dbxname" role="status">' + esc(line) + '</span>'
+        + (making || whole.status === "ready" ? "" : '<button class="btn sm" id="dbxFull"' + (whole.busy ? " disabled" : "") + '>'
+          + (whole.status === "none" ? "Make full gallery zip" : whole.status === "stale" ? "Remake full gallery zip" : "Try again") + '</button>') + '</div>';
+    }
+    box.innerHTML = h;
+    if ($("dbxFull")) $("dbxFull").onclick = function(){
+      this.disabled = true;
+      post(fullPath, {}).then(function(r){
+        if (!r.ok) toast((r.body && r.body.error) || "Couldn't start the zip");
+        loadZip();
+      });
+    };
+    if ($("dbxZip")) $("dbxZip").onclick = function(){
+      this.disabled = true;
+      post(path.replace(/dropbox-uploads$/, "video-zip"), {}).then(function(r){
+        if (!r.ok) toast((r.body && r.body.error) || "Couldn't start the zip");
+        loadZip();
+      });
+    };
+    if ($("dbxNo")) $("dbxNo").onclick = function(){ formOpen = false; draw(); };
+    if ($("dbxGo")) $("dbxGo").onclick = start;
+    box.onclick = function(ev){
+      var b = ev.target.closest("button[data-do]"); if (!b) return;
+      var row = b.closest(".dbxrow"), u = rows[Number(row.dataset.i)], remove = b.dataset.do === "remove";
+      if (remove && !confirm("Remove this video from the gallery? The file stays in your Dropbox.")) return;
+      post(path + "/" + u.id, remove ? { remove: true } : { title: row.querySelector(".dbxT").value, youtube: row.querySelector(".dbxY").value }, "PATCH").then(function(r){
+        if (!r.ok) return toast((r.body && r.body.error) || "Couldn't save");
+        toast(remove ? "Removed. The file is still in Dropbox" : "Saved");
+        load();
+      });
+    };
+  }
+  function start(){
+    var file = $("dbxFile").files[0];
+    if (!file) return toast("Choose a video file");
+    if (DBXUP) return toast("Another Dropbox upload is still going");
+    var fields = { title: $("dbxTitle").value, youtube: $("dbxYt").value };
+    var job = DBXUP = { path: path, text: "Starting…" };
+    formOpen = false; draw();
+    function say(t){ job.text = t; var el = $("dbxState"); if (el && here()) el.textContent = t; }
+    dbxSend(path, file, fields, say).then(function(){ toast("Uploaded to Dropbox"); },
+      function(e){ toast(e.message || "The upload failed"); })
+      .then(function(){ DBXUP = null; load(); });
+    setTimeout(load, 1500);                          /* so the new, unfinished row shows */
+  }
+  load();
+}
+
 function paneSet(g, setId){
   var set = (g.sets || []).filter(function(x){ return x.id === setId; })[0];
   if (!set) return paneNoSets(g);
@@ -1531,17 +1714,28 @@ function paneSet(g, setId){
   $("pane").innerHTML =
       '<div class="sethead"><div><h2>' + esc(set.name) + '</h2><p class="lede" id="setN"> </p></div>'
     +   '<div class="setacts">'
-    +     (S.caps && S.caps.upload ? '<button class="btn sm" id="addMedia">Add media</button>' : '')
+    +     '<button class="btn sm" id="addMedia"' + (S.caps && S.caps.upload ? '' : ' hidden') + '>Add media</button>'
     +     '<button class="btn sm ghost" id="setOpts">⋮</button>'
     +   '</div></div>'
     + '<div class="bar" id="bar"></div>'
     + '<div class="grid dropzone" id="grid"><div class="spin"></div></div>'
     + '<div class="queue" id="queue"></div>'
+    + '<div id="dbxbox"></div>'
     + '<input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.heic,.heif,.webp,.avif,.gif,.tif,.tiff,.dng,.mp4,.mov,.m4v,.webm,.mkv,.avi,.wmv,.3gp,.mts,.m2ts,.mpg,.mpeg" style="display:none">'
     + '<input type="file" id="repl" accept=".jpg,.jpeg,.png,.heic,.heif,.webp,.avif,.gif,.tif,.tiff,.dng,.mp4,.mov,.m4v,.webm,.mkv,.avi,.wmv,.3gp,.mts,.m2ts,.mpg,.mpeg" style="display:none">';
 
   $("setOpts").onclick = function(ev){ ev.stopPropagation(); setMenu($("setOpts"), setId); };
-  if ($("addMedia")) $("addMedia").onclick = function(){ $("pick").click(); };
+  /* with Dropbox set up, Add media asks where the files should go */
+  var toDropbox = null;
+  $("addMedia").onclick = function(ev){
+    ev.stopPropagation();
+    var acts = [];
+    if (S.caps && S.caps.upload) acts.push({ label:"Upload photos or videos", run:function(){ $("pick").click(); } });
+    if (toDropbox) acts.push({ label:"Upload video to Dropbox", run:toDropbox });
+    if (acts.length === 1 && !toDropbox) return acts[0].run();
+    popMenu($("addMedia"), acts);
+  };
+  dbxSection(g.id, set.id, function(open){ toDropbox = open; if ($("addMedia")) $("addMedia").hidden = false; });
   $("pick").onchange = function(){ upAdd(set.albumId, $("pick").files); $("pick").value = ""; };
   UP.reload = function(){ refreshAlbums(); refreshGalleries(function(){ load(); }); };
 
@@ -1698,6 +1892,7 @@ function paneSet(g, setId){
         + '<button class="nav prev" data-lb="prev" title="Previous">‹</button>'
         + '<button class="nav next" data-lb="next" title="Next">›</button>'
         + '<div class="stage" id="lbxStage"></div>'
+        + '<form class="lbxyt" id="lbxYt"><label>How clients see it <select id="lbxMode"><option value="play">Play and download</option><option value="download">Download only</option></select></label><input type="text" id="lbxName" maxlength="80" placeholder="Name clients see (Video 1)" aria-label="Name clients see" hidden><input type="text" id="lbxYtIn" placeholder="YouTube link (optional)" aria-label="YouTube link" autocomplete="off"><button type="submit">Save</button></form>'
         + '<div class="lbxbar"><span class="n" id="lbxN"></span><span class="n" id="lbxCopy"></span><span id="lbxActs"></span></div>';
       document.body.appendChild(lbEl);
       lbEl.onclick = function(ev){
@@ -1716,7 +1911,7 @@ function paneSet(g, setId){
     showLb();
   }
   function lbKeys(e){
-    if (!lbEl) return;
+    if (!lbEl || (e.target && /^(INPUT|SELECT)$/.test(e.target.tagName))) return;     /* typing or choosing in the video fields */
     if (e.key === "Escape") closeLb();
     else if (e.key === "ArrowLeft")  stepLb(-1);
     else if (e.key === "ArrowRight") stepLb(1);
@@ -1726,6 +1921,7 @@ function paneSet(g, setId){
     var a = list[lbIdx]; if (!a) return closeLb();
     var st = document.getElementById("lbxStage"); st.innerHTML = "";
     document.getElementById("lbxCopy").textContent = "";
+    youtubeBox(a);
     if (a.isImage){
       var im = document.createElement("img"); im.src = imgSrc(a.id, "preview"); st.appendChild(im);
     } else {
@@ -1740,6 +1936,42 @@ function paneSet(g, setId){
       (lbIdx + 1) + " / " + list.length + (a.id === S.g.coverAssetId ? "  ·  cover" : "");
     document.getElementById("lbxActs").innerHTML = actionsFor(a.id).length
       ? '<button class="lbdots" data-lb="menu" title="More">⋮</button>' : '';
+  }
+  /* how clients see a video, and the YouTube link it plays through when it is playable */
+  function youtubeBox(a){
+    var form = document.getElementById("lbxYt"), box = document.getElementById("lbxYtIn");
+    var mode = document.getElementById("lbxMode"), name = document.getElementById("lbxName");
+    var asDownload = function(){ var d = mode.value === "download"; name.hidden = !d; box.hidden = d; };
+    var shown = function(){
+      mode.value = a.downloadOnly ? "download" : "play";
+      name.value = a.title || "";
+      box.value = a.youtubeId ? "https://youtu.be/" + a.youtubeId : "";
+      asDownload();
+    };
+    form.hidden = !!a.isImage;
+    shown();
+    mode.onchange = asDownload;
+    form.onsubmit = function(e){
+      e.preventDefault();
+      var download = mode.value === "download";
+      function no(r){ toast((r && r.body && r.body.error) || "Couldn't save"); }
+      function options(){
+        return post("/videos/" + a.id + "/options", { downloadOnly: download, title: name.value }, "PUT").then(function(r){
+          if (!r.ok) return no(r);
+          a.downloadOnly = r.body.downloadOnly; a.title = r.body.title;
+          if (list[lbIdx] === a) shown();
+          toast(download ? "Clients can download this video, with no preview"
+            : a.youtubeId ? "Clients will watch this video on YouTube's player" : "Clients can play and download this video");
+        });
+      }
+      if (download) return void options().catch(function(){ no(); });
+      /* the link first: if it is refused, nothing changes */
+      post("/videos/" + a.id + "/youtube", { url: box.value }, "PUT").then(function(r){
+        if (!r.ok) return no(r);
+        a.youtubeId = r.body.youtubeId || undefined;
+        return options();
+      }).catch(function(){ no(); });
+    };
   }
   /* clients play a large video only from Immich's lighter copy, so its preview says whether that copy exists yet */
   function copyStatus(a){

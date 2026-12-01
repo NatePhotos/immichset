@@ -154,7 +154,7 @@ test('drift: every environment variable the server reads is described here, and 
   const root = join(here, '..', '..');
   const src = readFileSync(join(root, 'server.mjs'), 'utf8');
   const used = new Set([...src.matchAll(/process\.env\.([A-Z0-9_]+)/g)].map(m => m[1]));
-  for (const u of used) assert.ok(known.has(u) || ['NODE_ENV', 'IMMICHSET_VERSION', 'TZ'].includes(u), `server.mjs reads ${u} but it is not in config/settings.mjs`);
+  for (const u of used) assert.ok(known.has(u) || ['NODE_ENV', 'IMMICHSET_VERSION', 'TZ', 'DROPBOX_TEST_BASE' /* tests only; ignored unless it is on this computer */].includes(u), `server.mjs reads ${u} but it is not in config/settings.mjs`);
   const compose = readFileSync(join(root, 'docker-compose.example.yml'), 'utf8');
   for (const s of SETTINGS) if (!s.hidden && !s.envOnly || ['PORT', 'DATA_DIR'].includes(s.env)) assert.ok(compose.includes(s.env), `${s.env} is not in docker-compose.example.yml`);
 });

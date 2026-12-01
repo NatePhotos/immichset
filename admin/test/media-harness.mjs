@@ -28,16 +28,23 @@ export async function fakeImmich(assets = []) {
     const j = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.method === 'POST' && u.pathname === '/api/assets') return takeUpload(req, st, j);
     for await (const c of req) void c;
+    if (u.pathname === '/api/download/archive') { res.writeHead(200, { 'content-type': 'application/zip' }); return res.end(Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1')); }
     const exif = a => (a.size == null ? {} : { fileSizeInByte: a.size });
     if (u.pathname === '/api/timeline/buckets') return j(200, [{ timeBucket: '2024-01-01T00:00:00.000Z', count: st.assets.length }]);
     if (u.pathname === '/api/timeline/bucket') return j(200, { id: st.assets.map(a => a.id), ratio: st.assets.map(() => 1.5),
-      isImage: st.assets.map(a => !a.video), fileCreatedAt: st.assets.map(() => '2024-01-01T00:00:00.000Z') });
+      isImage: st.assets.map(a => !a.video), duration: st.assets.map(a => a.duration ?? null), fileCreatedAt: st.assets.map(() => '2024-01-01T00:00:00.000Z') });
     if (u.pathname === '/api/search/metadata') return j(200, { assets: { nextPage: null, items: st.assets.filter(a => a.listed !== false)
-      .map(a => ({ id: a.id, originalFileName: a.id + (a.video ? '.mp4' : '.jpg'), exifInfo: exif(a) })) } });
+      .map(a => ({ id: a.id, originalFileName: a.name || a.id + (a.video ? '.mp4' : '.jpg'), exifInfo: exif(a) })) } });
     if (/^\/api\/albums\/[^/]+\/assets$/.test(u.pathname)) return j(200, [{ success: true }]);
     const m = u.pathname.match(/^\/api\/assets\/([0-9a-f-]{36})(\/original|\/video\/playback|\/thumbnail)?$/);
     const a = m && st.assets.find(x => x.id === m[1]);
     if (a && !m[2]) return j(200, { id: a.id, originalFileName: a.id + '.mp4', exifInfo: exif(a) });
+    if (a && a.data && m[2] === '/original') {
+      const from = Number(/bytes=(\d+)-/.exec(req.headers.range || '')?.[1] || 0), body = a.data.subarray(from);
+      const sent = st.short ? body.subarray(0, Math.max(0, body.length - 1)) : body;
+      res.writeHead(req.headers.range ? 206 : 200, { 'content-type': 'application/octet-stream', 'content-length': String(sent.length) });
+      return res.end(sent);
+    }
     if (a && m[2] !== '/thumbnail') {
       const total = m[2] === '/original' ? a.size : a.playback;
       if (total == null) { res.writeHead(200, { 'content-type': 'video/mp4' }); res.write('x'); return res.end(); }   /* no size and no range */
@@ -74,8 +81,9 @@ const freePort = () => new Promise(r => { const s = netServer(); s.listen(0, () 
 export async function startApp(immichUrl, env = {}) {
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
   let logs = '';
+  const dataDir = mkdtempSync(join(tmpdir(), 'media-'));
   const app = spawn(process.execPath, [join(ROOT, 'server.mjs')], { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, PORT: String(port),
-    DATA_DIR: mkdtempSync(join(tmpdir(), 'media-')), WEB_DIR: join(ROOT, 'web'), HEALTH_MINUTES: '0', PREZIP: 'off',
+    DATA_DIR: dataDir, WEB_DIR: join(ROOT, 'web'), HEALTH_MINUTES: '0', PREZIP: 'off',
     IMMICH_URL: immichUrl, IMMICH_API_KEY: 'read-key', IMMICH_WRITE_KEY: 'write-key', APP_SECRET: 'a'.repeat(32), ADMIN_TOKEN: TOKEN,
     PUBLIC_URL: base, ...env } });
   app.stdout.on('data', d => logs += d); app.stderr.on('data', d => logs += d);
@@ -85,7 +93,7 @@ export async function startApp(immichUrl, env = {}) {
     if (Date.now() - t > 15000) throw new Error('did not start\n' + logs);
     await sleep(100);
   }
-  return { base, logs: () => logs, stop: () => app.kill() };
+  return { base, dataDir, logs: () => logs, stop: () => app.kill() };
 }
 
 /* One request whose body goes out in timed pieces, [[waitMs, bytes], ...]. Sending stops as soon as an answer

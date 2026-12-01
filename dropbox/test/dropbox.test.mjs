@@ -103,3 +103,17 @@ test('a file is moved with one call that does not rename on a clash', async () =
   const c = calls.find(x => x.route === '/2/files/move_v2');
   assert.deepEqual(JSON.parse(c.body), { from_path: '/g/ab12cd34-clip.mov', to_path: '/g/ab12cd34/clip.mov', autorename: false });
 });
+
+test('a piece whose answer was lost is not sent into the file twice, and a new file is never overwritten', async () => {
+  let n = 0;
+  const { dbx, calls } = mk({
+    '/2/files/upload_session/start': () => ({ status: 200, json: { session_id: 's' } }),
+    '/2/files/upload_session/append_v2': c => {
+      if (++n === 1) throw new TypeError('fetch failed');
+      return { status: 409, json: { error: { '.tag': 'incorrect_offset', correct_offset: 2 * CHUNK } } };
+    },
+  });
+  assert.equal(await dbx.upload('/z.zip', stream(new Uint8Array(CHUNK), new Uint8Array(CHUNK), new Uint8Array(3)), { mode: 'add' }), 2 * CHUNK + 3);
+  const finish = calls.find(c => c.route.endsWith('/finish'));
+  assert.equal(JSON.parse(finish.hdr['dropbox-api-arg']).commit.mode, 'add');
+});
